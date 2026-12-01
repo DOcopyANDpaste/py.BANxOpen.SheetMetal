@@ -2,15 +2,13 @@
 domain contributes to the material engine. Building them here, not in each tool, is what makes the bead dialog and the
 Material Assignment dialog read the same files and judge a body by the same rules."""
 
-# NX 2412's Python stubs declare instance methods without `self`, type enum members as int and give collections
-# no __iter__; these rules would only report those stub defects here. Everything else is still checked.
 # pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportReturnType=false
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -140,6 +138,10 @@ class SheetMetalServices:
     def body_thickness_of(self, body_id: BodyId) -> float | None:
         """The body's own thickness, None when it is not sheet metal or NX will not say."""
         return self.preferences.read_for(body_id).body_thickness
+
+    def body_thicknesses(self, body_ids: Iterable[BodyId]) -> dict[BodyId, float | None]:
+        """`body_thickness_of` for many bodies, in one pass over the part."""
+        return self.preferences.thicknesses_of(body_ids)
 
     def set_preferences(self, row: SheetMetalMaterialRow) -> OperationResult[str]:
         """Sets only the part's preferences to `row` (a part with no solid body), and refreshes the requirements' grade

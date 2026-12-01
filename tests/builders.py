@@ -112,7 +112,7 @@ def make_material(name: str) -> Material:
 
 
 def body(kind: BodyKind = BodyKind.SHEET_METAL, body_id: BodyId = BODY_ID, name: str = "SM_BODY") -> BodyInfo:
-    return BodyInfo(body_id, name, kind, 0.0, {})
+    return BodyInfo(body_id, name, kind, {})
 
 
 def context(

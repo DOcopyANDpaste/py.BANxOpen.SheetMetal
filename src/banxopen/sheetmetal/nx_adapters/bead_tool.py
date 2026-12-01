@@ -2,8 +2,6 @@
 returns a `BeadView` for the dialog to render; every decision is `BeadToolLogic`'s. The dialog only reads its blocks
 into `BeadControls` and writes the view back."""
 
-# NX 2412's Python stubs declare instance methods without `self`, type enum members as int and give collections
-# no __iter__; these rules would only report those stub defects here. Everything else is still checked.
 # pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportReturnType=false
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false
 

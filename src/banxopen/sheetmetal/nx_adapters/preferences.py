@@ -4,14 +4,13 @@ NX keeps one set per part; a body only decides whether they apply to it. Uses th
 and Builder (the older PartSheetmetal material calls are deprecated). No undo handling here: callers own the mark.
 """
 
-# NX 2412's Python stubs declare instance methods without `self`, type enum members as int and give collections
-# no __iter__; these rules would only report those stub defects here. Everything else is still checked.
 # pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportReturnType=false
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false, reportOptionalMemberAccess=false
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import NXOpen
@@ -57,6 +56,20 @@ class NxSheetMetalPreferences:
             return SheetMetalPreferenceRead.unreadable(self._text.preferences_body_gone(str(body_id)))
         return self.read_for_body(body)
 
+    def thicknesses_of(self, body_ids: Iterable[BodyId]) -> dict[BodyId, float | None]:
+        """Each requested sheet metal body's own thickness (None when NX will not say), in one pass over the part."""
+        result: dict[BodyId, float | None] = dict.fromkeys(body_ids)
+        if not result:
+            return result
+        try:
+            for body in self._context.work_part.Bodies:
+                body_id = BodyResolver.body_id(body)
+                if body_id in result and self.is_sheet_metal(body):
+                    result[body_id] = self.body_thickness(body)
+        except NXOpen.NXException as ex:
+            _log.error("Could not scan the work part's bodies: %s", nx_error_detail(ex))
+        return result
+
     def read_for_body(self, body: NXOpen.Body) -> SheetMetalPreferenceRead:
         if not self.is_sheet_metal(body):
             return SheetMetalPreferenceRead.NOT_SHEET_METAL
@@ -69,7 +82,6 @@ class NxSheetMetalPreferences:
         """The work part's preferences with no body involved: they belong to the part."""
         try:
             preferences = self._context.work_part.Preferences.SheetMetalPreferences
-            # VERIFY: that the thickness expression is in the units GetBodyThickness reports (part units).
             thickness = preferences.GetMaterialThickness()
             if thickness is None:
                 return SheetMetalPreferenceRead.unreadable(self._text.preferences_no_thickness)

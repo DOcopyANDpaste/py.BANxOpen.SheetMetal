@@ -327,7 +327,7 @@ def _read_row(
 
 def _decode(content: bytes) -> str:
     """UTF-16 with a byte order mark, then UTF-8 (with or without one), else Latin-1: the nearest to the Windows code
-    page a spreadsheet saves a .csv in, so a degree sign survives. VERIFY: which encoding NX itself expects."""
+    page a spreadsheet saves a .csv in, so a degree sign survives."""
     if content[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return content.decode("utf-16")
     body = content[3:] if content[:3] == b"\xef\xbb\xbf" else content

@@ -495,7 +495,7 @@ class SheetMetalText:
             f"SPEC workbook is missing the '{column}' column (looked for header text matching: {', '.join(aliases)})."
         )
 
-    # ---- The bead tool (what the dialog shows; moved here from the C# presenter so every bead tool says it alike) ----
+    # ---- The bead tool (here so every bead tool says it alike) ----
 
     def standards_unlistable(self, detail: str) -> str:
         return f"Could not list the Standards in the sheet metal material standards file: {detail}"

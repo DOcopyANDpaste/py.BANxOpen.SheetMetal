@@ -5,7 +5,7 @@ from __future__ import annotations
 
 class SpecDataError(ValueError):
     """A file that exists but is not valid: settings, the standards file, a SPEC workbook, a Standard folder name.
-    The message is user-facing (`SheetMetalText`). The C# `InvalidDataException`."""
+    The message is user-facing (`SheetMetalText`)."""
 
 
 def is_spec_data_failure(ex: BaseException) -> bool:

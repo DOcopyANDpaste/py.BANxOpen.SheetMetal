@@ -38,7 +38,7 @@ class BeadSpecRow:
     SPEC, so it says which of them a row belongs to. It is provenance, not an identifier the business owns.
 
     `allowed_material_grades` maps each "Allowed Material" column header to whether the row marks it YES, in workbook
-    column order. Keys compare exactly, as the C# dictionary did.
+    column order. Keys compare exactly.
     """
 
     standard_id: str

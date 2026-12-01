@@ -1,8 +1,6 @@
 """Bead features in NX: what counts as one, the provenance stamp, tracing a selection back to a bead (through
 patterns), measuring an unstamped one, naming, and the per-body inventory the bead constraint reads."""
 
-# NX 2412's Python stubs declare instance methods without `self`, type enum members as int and give collections
-# no __iter__; these rules would only report those stub defects here. Everything else is still checked.
 # pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportReturnType=false
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false
 
