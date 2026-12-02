@@ -80,7 +80,7 @@ def existing(spec_id: str, key: str = "101", **changes) -> BeadTarget:
 def test_lists_the_specs_that_validate_against_the_preference_row():
     view = logic().view(part(), [], controls(picked_spec=S1))
     assert view.spec_rows == (S1,)
-    assert view.mode == "Select curves or a sketch, or bead feature(s), to begin."
+    assert view.mode == "Select curves or a sketch to begin."
     assert view.blocking is None
 
 
@@ -158,15 +158,53 @@ def test_no_row_matching_the_sheet_is_told_with_the_thicknesses_covered():
     assert "covers: 0.032 in" in (view.info or "")
 
 
-def test_a_chain_that_cannot_be_one_bead_blocks_and_is_listed_as_an_error():
-    error = chain_error(["BEAD(1)"], 2)
+def test_curves_another_bead_carries_block_and_point_to_edit_with_rollback():
+    error = chain_error(["BA Bead(1)"])
     broken = dataclasses.replace(new_chain(), chain_error=error)
     view = logic().view(part(), [broken], controls(picked_spec=S1))
     assert view.blocking == f"'Line 1' cannot be one bead: {error}."
-    assert view.selection_lines[0].startswith("Line 1 — ERROR: mixes curves of bead BEAD(1) with 2 curve(s)")
-    assert chain_error([], 3) is None
-    assert chain_error(["BEAD(1)"], 0) is None
-    assert "belong to beads BEAD(1), BEAD(2)" in (chain_error(["BEAD(1)", "BEAD(2)"], 0) or "")
+    assert view.selection_lines[0].startswith("Line 1 — ERROR: its curves already carry bead(s) BA Bead(1)")
+    assert "Edit with Rollback" in (error or "")
+    assert chain_error([]) is None
+    assert "bead(s) BA Bead(1), BA Bead(2)" in (chain_error(["BA Bead(1)", "BA Bead(2)"]) or "")
+
+
+def editing_logic(label: str = "B1005010-1_BA Bead(3)") -> BeadToolLogic:
+    tool = logic()
+    tool.editing = label
+    return tool
+
+
+def test_an_edit_says_which_bead_it_edits_and_prefills_its_spec():
+    view = editing_logic().view(part(), [existing("B1005010-1")], controls(), selection_changed=True)
+    assert view.mode == "Editing bead 'B1005010-1_BA Bead(3)'."
+    assert view.controls.picked_spec == S1
+    assert view.blocking is None
+    assert view.selection_lines == ("BEAD(101) — Editing SPEC B1005010-1",)
+
+
+def test_an_edit_takes_exactly_one_chain():
+    targets = [existing("B1005010-1"), existing("B1005010-1", key="102")]
+    tool = editing_logic()
+    view = tool.view(part(), targets, controls(picked_spec=S1))
+    assert view.blocking == (
+        "Bead 'B1005010-1_BA Bead(3)' is one bead, but the curves form 2 separate chains. Keep one connected chain, "
+        "and create the other beads as new ones."
+    )
+    assert tool.apply_blocker(part(), targets, controls(picked_spec=S1)) == view.blocking
+
+
+def test_creating_takes_any_number_of_chains():
+    targets = [new_chain(), new_chain("Line 2", "C:2")]
+    view = logic().view(part(), targets, controls(picked_spec=S1))
+    assert view.blocking is None
+    assert view.mode == "New bead(s): 2 chain(s) selected."
+
+
+def test_the_edited_bead_does_not_constrain_its_own_rebuild():
+    refusing = stamped("101", "BEAD(1)", "B1005010-2", S2)
+    view = editing_logic().view(part(beads=(refusing,)), [existing("B1005010-2")], controls(picked_spec=S1))
+    assert view.blocking is None
 
 
 def test_a_spec_that_does_not_validate_blocks_with_the_alternatives():

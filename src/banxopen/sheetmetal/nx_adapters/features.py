@@ -1,5 +1,5 @@
-"""Building beads in NX: the curve Section, the SPEC's named expressions, the bead builder (commit or preview), the
-direction arrow, and turning the dialog's selection blocks into chains and beads.
+"""Building beads in NX: the curve Section, the SPEC's named expressions, the native bead builder (the BA Bead custom
+feature's construction bead, or a preview), the direction arrow, and turning the dialog's curve block into chains.
 
 Every builder setting follows a journal recorded from NX's own Bead dialog (NX 2412); where this differs, the dialog
 wins. Cross section is Circular, end type Formed; the side is absolute, so the same selection and SPEC always give the
@@ -21,7 +21,13 @@ import NXOpen.Features
 import NXOpen.Features.SheetMetal
 
 from banxopen.foundation import OperationResult
-from banxopen.foundation.nx import NxSessionContext, expression_unlocked, lock_expression, nx_error_detail
+from banxopen.foundation.nx import (
+    NxSessionContext,
+    add_curves_to_section,
+    expression_unlocked,
+    lock_expression,
+    nx_error_detail,
+)
 from banxopen.sheetmetal import (
     BeadFeatureParameter,
     BeadSettings,
@@ -31,7 +37,7 @@ from banxopen.sheetmetal import (
     group_curve_chains,
 )
 from banxopen.sheetmetal.nx_adapters import uf_modl
-from banxopen.sheetmetal.nx_adapters.beads import is_bead_feature
+from banxopen.sheetmetal.nx_adapters.bead_feature_class import section_curves
 
 _log = logging.getLogger(__name__)
 
@@ -48,8 +54,8 @@ def height_side(flipped: bool) -> HeightSide:
 
 def create_curve_section(work_part: NXOpen.Part, chain: Sequence[NXOpen.NXObject]) -> NXOpen.Section:
     """A curves-only Section over one chain, with the part's modeling tolerances (chaining = 0.95 x distance, as NX
-    records it): a parameterless section carries zero tolerances and fails the bead builder's validation. Also how a
-    chain is put back into the dialog's curve block, which only takes Sections."""
+    records it): a parameterless section carries zero tolerances and fails the bead builder's validation. Also the BA
+    Bead's own input Section, and how a chain is put back into the dialog's curve block, which only takes Sections."""
     if not chain:
         raise ValueError("A bead needs at least one curve.")
     modeling = work_part.Preferences.Modeling
@@ -58,8 +64,7 @@ def create_curve_section(work_part: NXOpen.Part, chain: Sequence[NXOpen.NXObject
     section.SetAllowedEntityTypes(NXOpen.Section.AllowTypes.OnlyCurves)
     section.AllowSelfIntersection(True)
     section.AllowDegenerateCurves(False)
-    rule = work_part.ScRuleFactory.CreateRuleBaseCurveDumb(list(chain))
-    section.AddToSection([rule], None, None, None, NXOpen.Point3d(0.0, 0.0, 0.0), NXOpen.Section.Mode.Create, False)
+    add_curves_to_section(work_part, section, chain)
     return section
 
 
@@ -105,6 +110,20 @@ def ensure_spec_expressions(
     )
 
 
+def spec_expressions_for(context: NxSessionContext, settings: BeadSettings, spec: BeadSpecRow) -> SpecExpressions:
+    """`ensure_spec_expressions` with the SPEC's values, through the bead settings' column mapping (the same mapping
+    that identifies an unstamped bead, so what is written and what is later recognised cannot disagree)."""
+    value = settings.spec_value_for
+    return ensure_spec_expressions(
+        context,
+        spec.standard_id,
+        spec.spec_id,
+        value(spec, BeadFeatureParameter.HEIGHT),
+        value(spec, BeadFeatureParameter.RADIUS),
+        value(spec, BeadFeatureParameter.DIE_RADIUS),
+    )
+
+
 def find_expression(work_part: NXOpen.Part, name: str) -> NXOpen.Expression | None:
     """By name rather than FindObject-and-catch: that catch also swallowed a failed edit."""
     return next((e for e in work_part.Expressions if e.Name == name), None)
@@ -127,6 +146,46 @@ def _ensure_named(context: NxSessionContext, name: str, legacy_name: str, value:
     created = expressions.CreateNumberExpression(f"{name}={formula}", unit)
     lock_expression(created)
     return created
+
+
+@dataclass(frozen=True, slots=True)
+class BeadFormulas:
+    """What the native bead's Height, Radius and DieRadius are set to: expression names, or literal values."""
+
+    height: str
+    radius: str
+    die_radius: str
+
+
+def configure_new_bead(
+    part: NXOpen.Part, bead: Any, chain: Sequence[NXOpen.NXObject], side: HeightSide, formulas: BeadFormulas
+) -> NXOpen.Section:
+    """Every setting of a new native bead, on a Section of its own over `chain`. Returns that Section for the caller
+    to destroy should no feature take it (a committed feature owns it)."""
+    builder_type = NXOpen.Features.SheetMetal.BeadBuilder
+    bead.IncludeRounding = True
+    bead.CrossSectionType = builder_type.CrossSectionTypeOptions.Circular
+    bead.EndType = builder_type.EndTypeOptions.Formed
+    bead.HeightSide = side
+    # Default true turns the previous sheet metal feature internal: hidden yet still building. The dialog sets it off.
+    bead.ParentFeatureInternal = False
+    # NX's own default for a new bead: linked to the preferences' Minimum Tool Clearance expression.
+    bead.MinimumToolClearance.SetFormula(part.Preferences.SheetMetalPreferences.GetMinimumToolClearance().Name)
+    bead.Sketch = None  # as the recorded journal: no slave sketch, then the Section assigned
+    section = create_curve_section(part, chain)
+    bead.Section = section
+    bead.Height.SetFormula(formulas.height)
+    bead.Radius.SetFormula(formulas.radius)
+    bead.DieRadius.SetFormula(formulas.die_radius)
+    return section
+
+
+def validation_problem(uf: Any, bead: Any) -> str | None:
+    """Why NX refuses the builder's data, or None."""
+    validity = bead.ValidateBuilderData()
+    if validity == 0:
+        return None
+    return f"NX rejected the bead builder data (code {validity}): {uf_modl.fail_message(uf, validity)}"
 
 
 class BeadPreview:
@@ -154,85 +213,33 @@ class BeadPreview:
         self._section = None
 
 
-class BeadFeatureService:
-    """Creates or updates one Bead feature from one chain of curves. Depth/Radius/DieRadius are bound to the SPEC's
-    named expressions; which SPEC column supplies each comes from the bead settings, the same mapping that identifies an
-    unstamped bead, so what is written and what is later recognised cannot disagree."""
+class BeadPreviewService:
+    """NX's own preview of one bead over a chain, committing nothing. Values are literals: binding the named
+    expressions would change the part just to show a preview. Used in create and edit mode alike: under Edit with
+    Rollback the edited bead is rolled back, so the preview is always of a new bead."""
 
     def __init__(self, context: NxSessionContext, settings: BeadSettings) -> None:
         self._context = context
         self._settings = settings
 
-    def create_or_update(
-        self,
-        chain: Sequence[NXOpen.NXObject],
-        spec: BeadSpecRow,
-        existing: NXOpen.Features.Feature | None,
-        side: HeightSide,
-    ) -> OperationResult[NXOpen.Features.Feature]:
-        """Create when `existing` is None; otherwise re-open its builder in place (its curves untouched)."""
-        value = self._settings.spec_value_for
-        try:
-            # Before the builder opens: the interactive dialog never edits expressions with a builder open.
-            expressions = ensure_spec_expressions(
-                self._context,
-                spec.standard_id,
-                spec.spec_id,
-                value(spec, BeadFeatureParameter.HEIGHT),
-                value(spec, BeadFeatureParameter.RADIUS),
-                value(spec, BeadFeatureParameter.DIE_RADIUS),
-            )
-        except NXOpen.NXException as ex:
-            _log.error("Bead SPEC expressions could not be created: %s", nx_error_detail(ex))
-            return OperationResult.fail(SheetMetalCodes.BEAD_EXPRESSIONS_FAILED, nx_error_detail(ex))
-
-        builder = self._create_builder(existing)
-        if not builder.ok:
-            return OperationResult.fail(builder.error_code or "", builder.message or "")
-        bead: Any = builder.value
-        section: NXOpen.Section | None = None
-        committed = False
-        try:
-            section = self._configure(bead, chain, existing, side)
-            # The builder's own expressions are pointed at the named ones by formula: that is the associativity.
-            bead.Height.SetFormula(expressions.depth.Name)
-            bead.Radius.SetFormula(expressions.radius.Name)
-            bead.DieRadius.SetFormula(expressions.die_radius.Name)
-            invalid = self._validate(bead)
-            if invalid is not None:
-                return OperationResult.fail(SheetMetalCodes.BEAD_VALIDATION_FAILED, invalid)
-            feature = bead.CommitFeature()
-            committed = True
-            return OperationResult.success(feature)
-        except NXOpen.NXException as ex:
-            _log.error("Bead feature create/update failed: %s", nx_error_detail(ex))
-            return OperationResult.fail(SheetMetalCodes.BEAD_CREATE_FAILED, nx_error_detail(ex))
-        finally:
-            bead.Destroy()
-            if not committed:  # a committed feature owns its Section
-                destroy_section(self._context, section)
-
     def open_preview(
-        self,
-        chain: Sequence[NXOpen.NXObject],
-        spec: BeadSpecRow,
-        existing: NXOpen.Features.Feature | None,
-        side: HeightSide,
+        self, chain: Sequence[NXOpen.NXObject], spec: BeadSpecRow, side: HeightSide
     ) -> OperationResult[BeadPreview]:
-        """NX's own preview of one bead, committing nothing. Values are literals: binding the named expressions would
-        change the part just to show a preview."""
-        builder = self._create_builder(existing)
-        if not builder.ok:
-            return OperationResult.fail(builder.error_code or "", builder.message or "")
-        bead: Any = builder.value
+        try:
+            bead: Any = self._context.work_part.Features.SheetmetalManager.CreateBeadFeatureBuilder(None)
+        except NXOpen.NXException as ex:
+            _log.error("CreateBeadFeatureBuilder failed: %s", nx_error_detail(ex))
+            return OperationResult.fail(SheetMetalCodes.BEAD_BUILDER_CREATE_FAILED, nx_error_detail(ex))
         section: NXOpen.Section | None = None
         try:
-            section = self._configure(bead, chain, existing, side)
             value = self._settings.spec_value_for
-            bead.Height.SetFormula(repr(value(spec, BeadFeatureParameter.HEIGHT)))
-            bead.Radius.SetFormula(repr(value(spec, BeadFeatureParameter.RADIUS)))
-            bead.DieRadius.SetFormula(repr(value(spec, BeadFeatureParameter.DIE_RADIUS)))
-            invalid = self._validate(bead)
+            formulas = BeadFormulas(
+                repr(value(spec, BeadFeatureParameter.HEIGHT)),
+                repr(value(spec, BeadFeatureParameter.RADIUS)),
+                repr(value(spec, BeadFeatureParameter.DIE_RADIUS)),
+            )
+            section = configure_new_bead(self._context.work_part, bead, chain, side, formulas)
+            invalid = validation_problem(self._context.uf, bead)
             if invalid is not None:
                 BeadPreview(self._context, bead, section).close()
                 return OperationResult.fail(SheetMetalCodes.BEAD_VALIDATION_FAILED, invalid)
@@ -242,60 +249,16 @@ class BeadFeatureService:
             BeadPreview(self._context, bead, section).close()
             return OperationResult.fail(SheetMetalCodes.BEAD_PREVIEW_FAILED, nx_error_detail(ex))
 
-    def _create_builder(self, existing: NXOpen.Features.Feature | None) -> OperationResult[Any]:
-        try:
-            return OperationResult.success(
-                self._context.work_part.Features.SheetmetalManager.CreateBeadFeatureBuilder(existing)
-            )
-        except NXOpen.NXException as ex:
-            _log.error("CreateBeadFeatureBuilder failed: %s", nx_error_detail(ex))
-            return OperationResult.fail(SheetMetalCodes.BEAD_BUILDER_CREATE_FAILED, nx_error_detail(ex))
-
-    def _configure(
-        self, bead: Any, chain: Sequence[NXOpen.NXObject], existing: NXOpen.Features.Feature | None, side: HeightSide
-    ) -> NXOpen.Section | None:
-        """The Section created for a new bead, for the caller to destroy should no feature take it; None for an
-        existing bead, whose Section is left untouched."""
-        builder_type = NXOpen.Features.SheetMetal.BeadBuilder
-        bead.IncludeRounding = True
-        bead.CrossSectionType = builder_type.CrossSectionTypeOptions.Circular
-        bead.EndType = builder_type.EndTypeOptions.Formed
-        bead.HeightSide = side
-        # Default true turns the previous sheet metal feature internal: hidden yet still building. The dialog sets it
-        # off.
-        bead.ParentFeatureInternal = False
-        if existing is not None:
-            return None
-        # NX's own default for a new bead: linked to the preferences' Minimum Tool Clearance expression.
-        preferences = self._context.work_part.Preferences.SheetMetalPreferences
-        bead.MinimumToolClearance.SetFormula(preferences.GetMinimumToolClearance().Name)
-        bead.Sketch = None  # as the recorded journal: no slave sketch, then the Section assigned
-        section = create_curve_section(self._context.work_part, chain)
-        bead.Section = section
-        return section
-
-    def _validate(self, bead: Any) -> str | None:
-        validity = bead.ValidateBuilderData()
-        if validity == 0:
-            return None
-        return (
-            f"NX rejected the bead builder data (code {validity}): {uf_modl.fail_message(self._context.uf, validity)}"
-        )
-
 
 def find_direction(
-    context: NxSessionContext,
-    chain: Sequence[NXOpen.NXObject],
-    existing: NXOpen.Features.Feature | None,
-    body: NXOpen.Body,
+    context: NxSessionContext, chain: Sequence[NXOpen.NXObject], body: NXOpen.Body
 ) -> tuple[uf_modl.Point, uf_modl.Point] | None:
-    """Where the direction arrow goes: the start of the bead's first curve, along the normal of the body face it lies
+    """Where the direction arrow goes: the start of the chain's first curve, along the normal of the body face it lies
     on. Only places the arrow; every failure hides it rather than stopping the dialog."""
     try:
-        curve = chain[0] if chain else _first_section_curve(existing)
-        if curve is None:
+        if not chain:
             return None
-        point = uf_modl.curve_point(context.uf, curve.Tag, 0.0)
+        point = uf_modl.curve_point(context.uf, chain[0].Tag, 0.0)
         normal = uf_modl.nearest_face_normal(context.uf, [f.Tag for f in body.GetFaces()], point)
         return (point, normal) if normal is not None else None
     except (NXOpen.NXException, TypeError, IndexError, ValueError) as ex:
@@ -303,38 +266,27 @@ def find_direction(
         return None
 
 
-def _first_section_curve(feature: NXOpen.Features.Feature | None) -> NXOpen.NXObject | None:
-    if feature is None:
-        return None
-    return next((c for s in feature.GetSections() for c in s.GetOutputCurves()), None)
-
-
 @dataclass(frozen=True, slots=True)
 class SelectedItem:
-    """One thing the bead tool works on: a chain of curves (a new bead) or an existing Bead feature."""
+    """One chain of curves: one bead to build."""
 
     curves: tuple[NXOpen.NXObject, ...]
-    bead_feature: NXOpen.Features.Feature | None
     from_sketch: NXOpen.Sketch | None
-    sources: tuple[NXOpen.NXObject, ...]
-    """What the user picked for this item, so deleting its line takes exactly those out of the blocks."""
 
 
 def expand_selection(
-    context: NxSessionContext,
-    curve_block_objects: Sequence[NXOpen.NXObject],
-    feature_block_objects: Sequence[NXOpen.NXObject],
+    context: NxSessionContext, curve_block_objects: Sequence[NXOpen.NXObject]
 ) -> tuple[SelectedItem, ...]:
-    """The curve block (Sections) is split into connected chains, one bead each; the feature block keeps Bead features
-    only. In selection order, no chain or feature twice. What cannot be built from is left out and traced."""
+    """The curve block (Sections) split into connected chains, one bead each. In selection order, no chain twice.
+    What cannot be built from is left out and traced."""
     items: list[SelectedItem] = []
     seen_chains: set[tuple[str, ...]] = set()
     sketch_of_curve: dict[str, NXOpen.Sketch] | None = None
     for obj in curve_block_objects:
         if not isinstance(obj, NXOpen.Section):
-            _log.debug("Left out (not a curve or a Bead feature): %s", obj.JournalIdentifier)
+            _log.debug("Left out (not a curve section): %s", obj.JournalIdentifier)
             continue
-        curves = _curves_of(obj)
+        curves = section_curves(obj)
         if not curves:
             _log.debug("Section %s: no curves", obj.JournalIdentifier)
             continue
@@ -345,36 +297,8 @@ def expand_selection(
             seen_chains.add(key)
             if sketch_of_curve is None:
                 sketch_of_curve = _sketch_of_every_curve(context)
-            items.append(SelectedItem(tuple(chain), None, _sketch_holding_all(chain, sketch_of_curve), tuple(chain)))
-    seen_features: set[str] = set()
-    for obj in feature_block_objects:
-        if isinstance(obj, NXOpen.Features.Feature) and is_bead_feature(obj):
-            if str(obj.Tag) not in seen_features:
-                seen_features.add(str(obj.Tag))
-                items.append(SelectedItem((), obj, None, (obj,)))
-        else:
-            _log.debug("Left out (not a Bead feature): %s", obj.JournalIdentifier)
+            items.append(SelectedItem(tuple(chain), _sketch_holding_all(chain, sketch_of_curve)))
     return tuple(items)
-
-
-def _curves_of(section: NXOpen.Section) -> list[NXOpen.NXObject]:
-    """The curves the section was built from, not GetOutputCurves (copies the section makes): a bead on one line is
-    only accepted when the line is part of a sketch, and the traceback needs the real curves. Edges are refused."""
-    curves: list[NXOpen.NXObject] = []
-    seen: set[str] = set()
-    try:
-        for data in section.GetSectionData():
-            for element in data.GetSectionElementsData():
-                parent = element.GetSectionElementData1()[0]  # [verify] (parent, start_connector, ...)
-                if parent is None or str(parent.Tag) in seen:
-                    continue
-                seen.add(str(parent.Tag))
-                if isinstance(parent, NXOpen.Curve):
-                    curves.append(parent)
-    except NXOpen.NXException as ex:
-        _log.warning("Could not read the curves of section '%s': %s", section.JournalIdentifier, nx_error_detail(ex))
-        return []
-    return curves
 
 
 def _split_into_chains(context: NxSessionContext, curves: Sequence[NXOpen.NXObject]) -> list[list[NXOpen.NXObject]]:

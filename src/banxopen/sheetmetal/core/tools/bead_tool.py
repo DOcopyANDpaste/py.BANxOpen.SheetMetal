@@ -168,12 +168,15 @@ class _Specs:
 
 @dataclass(slots=True)
 class BeadToolLogic:
-    """Holds what one dialog session has worked out (the loaded bead SPEC, unresolved stamps, the last info shown)."""
+    """Holds what one dialog session has worked out (the loaded bead SPEC, unresolved stamps, the last info shown).
+    `editing` is the label of the BA Bead the dialog was opened on by Edit with Rollback, None when it creates beads:
+    an edit takes exactly one chain, since one custom feature holds one bead."""
 
     validator: BeadSpecValidator
     find_family: FamilyLookup
     load_specs: SpecLoader
     text: SheetMetalText = field(default_factory=lambda: SheetMetalText.DEFAULT)
+    editing: str | None = None
     _specs: _Specs = field(default_factory=_Specs)
     _loaded_for: tuple[str | None, str | None] | None = None
     _unresolved: tuple[str, ...] = ()
@@ -411,6 +414,8 @@ class BeadToolLogic:
         broken = next((t for t in targets if t.chain_error is not None), None)
         if broken is not None:
             return mode, text.cannot_be_one_bead(broken.label, broken.chain_error)
+        if self.editing is not None and len(targets) > 1:
+            return mode, text.edit_takes_one_chain(self.editing, len(targets))
         if picked is None:
             return text.mode_choose_spec, None
         profile = part.profile
@@ -448,6 +453,8 @@ class BeadToolLogic:
 
     def _mode(self, targets: Sequence[BeadTarget]) -> str:
         text = self.text
+        if self.editing is not None:
+            return text.mode_editing_bead(self.editing)
         buildable = [t for t in targets if t.chain_error is None]
         updates = sum(1 for t in buildable if t.is_existing)
         creates = len(buildable) - updates
@@ -596,16 +603,12 @@ class BeadToolLogic:
         return f"{', '.join(sorted(grades))} at {at} in (from {len(beads)} bead(s): {specs})"
 
 
-def chain_error(bead_labels: Sequence[str], new_curves: int, text: SheetMetalText | None = None) -> str | None:
-    """A chain is one bead: new when none of its curves belongs to a bead, an update when all belong to the same one.
-    Curves of several beads, or a bead's curves mixed with new ones, cannot be one bead. `bead_labels` are the distinct
-    beads the chain's curves belong to."""
+def chain_error(bead_labels: Sequence[str], text: SheetMetalText | None = None) -> str | None:
+    """A chain becomes one new bead, or the edited one's new curves. Curves another bead is already built on cannot:
+    that bead is changed with its own Edit with Rollback. `bead_labels` are the distinct other beads the chain's
+    curves belong to."""
     text = text or SheetMetalText.DEFAULT
-    if not bead_labels or (len(bead_labels) == 1 and new_curves == 0):
-        return None
-    if len(bead_labels) == 1:
-        return text.selection_mixed_with_new_curves(bead_labels[0], new_curves)
-    return text.selection_spans_beads(bead_labels)
+    return text.selection_curves_in_beads(bead_labels) if bead_labels else None
 
 
 def _known_specs(targets: Sequence[BeadTarget]) -> list[tuple[str, str, str | None]]:

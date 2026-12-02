@@ -9,7 +9,7 @@ Thicknesses arrive already formatted (`format_thickness`); NX error details arri
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import ClassVar
 
 from banxopen.sheetmetal.model.beads import BeadOnBody, BeadSpecStatus
@@ -529,8 +529,15 @@ class SheetMetalText:
         return (blocking_message or "") + tail
 
     _refusal_fix = (
-        "Select those beads so Apply rebuilds them to the chosen SPEC, or change the Sheet Metal Preferences in NX."
+        "Edit those beads (Edit with Rollback) to rebuild them to another SPEC, or change the Sheet Metal Preferences "
+        "in NX."
     )
+
+    def edit_takes_one_chain(self, bead: str, chains: int) -> str:
+        return (
+            f"Bead '{bead}' is one bead, but the curves form {chains} separate chains. Keep one connected chain, and "
+            "create the other beads as new ones."
+        )
 
     def uncovered_item(self, spec: str, bead: str, coverage: str) -> str:
         return f"SPEC {spec} (bead '{bead}') covers {coverage}"
@@ -551,10 +558,28 @@ class SheetMetalText:
         )
 
     choose_spec_first = "Choose a SPEC from the bead options first."
-    nothing_selected = (
-        "Nothing is selected to build. Select curves or a sketch for new beads, or existing bead feature(s)."
-    )
+    nothing_selected = "Nothing is selected to build. Select curves or a sketch."
     build_failed = "One or more beads failed — see the listing window for details. No changes were committed."
+
+    def bead_update_failed(self, errors: Iterable[str]) -> str:
+        return f"The bead was created but failed to update: {' '.join(errors)}"
+
+    def bead_information(
+        self,
+        standard_id: str | None,
+        spec_id: str | None,
+        values: Mapping[str, tuple[str, str]],
+        flipped: bool,
+    ) -> str:
+        """The custom feature's Information: its SPEC and each driving value as (formula, formatted value)."""
+        lines = [
+            "BA Bead",
+            f"Standard: {standard_id or '(not stamped)'}",
+            f"SPEC: {spec_id or '(not stamped)'}",
+            *(f"{name}: {formula} = {value}" for name, (formula, value) in values.items()),
+            f"Side: {'flipped' if flipped else 'section normal'}",
+        ]
+        return "\n".join(lines)
 
     def requirement_write_failed(self, detail: str | None) -> str:
         return (
@@ -590,7 +615,11 @@ class SheetMetalText:
         return f"its bead SPEC workbook could not be read: {detail}"
 
     # Mode.
-    mode_begin = "Select curves or a sketch, or bead feature(s), to begin."
+    mode_begin = "Select curves or a sketch to begin."
+
+    def mode_editing_bead(self, bead: str) -> str:
+        return f"Editing bead '{bead}'."
+
     mode_choose_spec = "Choose a SPEC from the bead options."
 
     def mode_new(self, chains: int) -> str:
@@ -638,14 +667,11 @@ class SheetMetalText:
 
     selection_not_among_body_beads = "it is not among the beads read from this part's body"
 
-    def selection_mixed_with_new_curves(self, bead: str, new_curves: int) -> str:
+    def selection_curves_in_beads(self, beads: Iterable[str]) -> str:
         return (
-            f"mixes curves of bead {bead} with {new_curves} curve(s) of no bead — select one bead's curves, or only "
-            "new curves"
+            f"its curves already carry bead(s) {', '.join(beads)} — to change a bead, right-click it in the Part "
+            "Navigator and use Edit with Rollback"
         )
-
-    def selection_spans_beads(self, beads: Iterable[str]) -> str:
-        return f"its curves belong to beads {', '.join(beads)} — select one bead's curves"
 
     # The preferences label.
     def preference_summary(self, state: str, thickness: str, grade: str | None, standard: str | None) -> str:

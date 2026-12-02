@@ -1,6 +1,9 @@
 """The bead tool's NX side: reads the part and the selection, keeps the previews, and builds on Apply. Every gesture
 returns a `BeadView` for the dialog to render; every decision is `BeadToolLogic`'s. The dialog only reads its blocks
-into `BeadControls` and writes the view back."""
+into `BeadControls` and writes the view back.
+
+Each bead is a BA Bead custom feature (`bead_custom_feature`). The dialog is that custom feature's UI library: opened
+from the menu it creates one BA Bead per chain; opened by Edit with Rollback it edits the one it was opened on."""
 
 # pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportReturnType=false
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false
@@ -31,10 +34,11 @@ from banxopen.sheetmetal import (
 from banxopen.sheetmetal.core.errors import is_spec_data_failure
 from banxopen.sheetmetal.core.tools.bead_tool import BeadBody, BeadPart, BeadTarget, BeadToolLogic, chain_error
 from banxopen.sheetmetal.nx_adapters import uf_modl
+from banxopen.sheetmetal.nx_adapters.bead_custom_feature import BeadCustomFeatureService, bead_chain
 from banxopen.sheetmetal.nx_adapters.beads import BeadAttributes, Traceback, apply_spec_name, feature_label
 from banxopen.sheetmetal.nx_adapters.features import (
-    BeadFeatureService,
     BeadPreview,
+    BeadPreviewService,
     SelectedItem,
     create_curve_section,
     destroy_section,
@@ -53,28 +57,27 @@ class _Line:
     item: SelectedItem
     traceback: Traceback
     target: BeadTarget
-    sources: list[NXOpen.NXObject]
 
 
 @dataclass(frozen=True, slots=True)
 class BlockContents:
-    """What the dialog's two selection blocks should hold after lines were deleted. Set the feature block first."""
+    """What the dialog's curve block should hold after lines were deleted."""
 
-    bead_features: tuple[NXOpen.TaggedObject, ...]
     curve_sections: tuple[NXOpen.TaggedObject, ...]
 
 
 class BeadTool:
     """One dialog session. Gestures, in the order a dialog calls them: `open` (initialize), `selection_changed`
-    (dialog shown, and every selection block update), `controls_changed` (bead SPEC radio, SPEC tree, direction,
-    preview), `delete_lines`, `apply`, `close` (however the dialog closed)."""
+    (dialog shown, and every curve block update), `controls_changed` (bead SPEC radio, SPEC tree, direction, preview),
+    `delete_lines`, `apply`, `close` (however the dialog closed)."""
 
     def __init__(self, services: SheetMetalServices) -> None:
         """Use `create`."""
         self._services = services
         self._context: NxSessionContext = services.context
         self._text = services.text
-        self._features = BeadFeatureService(self._context, services.bead_settings)
+        self._previewer = BeadPreviewService(self._context, services.bead_settings)
+        self._beads = BeadCustomFeatureService(self._context, services.bead_settings, services.text)
         self._logic = BeadToolLogic(
             BeadSpecValidator.standard(services.text),
             services.spec_lookup.find_all,
@@ -84,6 +87,7 @@ class BeadTool:
         self._standards: tuple[StandardInfo, ...] = ()
         self._part = BeadPart(None, None, None)
         self._body: NXOpen.Body | None = None
+        self._edited: NXOpen.Features.CustomFeature | None = None
         self._lines: list[_Line] = []
         self._previews: list[BeadPreview] = []
         self._block_sections: list[NXOpen.Section] = []
@@ -95,8 +99,11 @@ class BeadTool:
 
     # ---- gestures ----
 
-    def open(self, controls: BeadControls) -> BeadView:
-        """Reads the Standards and the part, and brings the part's bead requirements up to date with its beads."""
+    def open(self, controls: BeadControls, edited: NXOpen.Features.CustomFeature | None = None) -> BeadView:
+        """Reads the Standards and the part, and brings the part's bead requirements up to date with its beads.
+        `edited` is the BA Bead Edit with Rollback opened the dialog on (`edited_bead()`), None to create beads."""
+        self._edited = edited
+        self._logic.editing = feature_label(edited) if edited is not None else None
         try:
             self._standards = tuple(self._services.spec_cache.list_standards())
         except Exception as ex:
@@ -108,21 +115,33 @@ class BeadTool:
         self._audit("on open")
         return self._view(controls, notify=True)
 
+    @property
+    def is_editing(self) -> bool:
+        return self._edited is not None
+
+    def initial_curve_sections(self) -> tuple[NXOpen.TaggedObject, ...]:
+        """What the curve block starts with: in edit mode a copy of the edited bead's Section, so a cancelled edit
+        leaves the bead untouched (Apply writes the curves into the bead); nothing when creating. Destroyed on
+        `close`."""
+        if self._edited is None:
+            return ()
+        chain = bead_chain(self._edited)
+        if not chain:
+            _log.warning("The curves of bead '%s' could not be read.", feature_label(self._edited))
+            return ()
+        section = create_curve_section(self._context.work_part, chain)
+        self._block_sections.append(section)
+        return (section,)
+
     def selection_changed(
-        self,
-        curve_block_objects: Sequence[NXOpen.NXObject],
-        feature_block_objects: Sequence[NXOpen.NXObject],
-        controls: BeadControls,
-        *,
-        notify: bool = False,
+        self, curve_block_objects: Sequence[NXOpen.NXObject], controls: BeadControls, *, notify: bool = False
     ) -> BeadView:
-        """Pass what the blocks hold, as they hold it. Also after a sketch drawn on the fly in the curve block is
+        """Pass what the curve block holds, as it holds it. Also after a sketch drawn on the fly in the curve block is
         finished or cancelled: the previews go first, since their builders must not outlive curves the sketch task
         rolled back, and objects the rollback deleted are left out (the block can still hand them out)."""
         self._close_previews()
         curves = self._not_deleted(curve_block_objects, "curve block")
-        features = self._not_deleted(feature_block_objects, "feature block")
-        self._trace(expand_selection(self._context, curves, features))
+        self._trace(expand_selection(self._context, curves))
         return self._view(controls, selection_changed=True, notify=notify)
 
     def controls_changed(self, controls: BeadControls, *, bead_spec_changed: bool = False) -> BeadView:
@@ -130,36 +149,27 @@ class BeadTool:
 
     def delete_lines(self, indices: Sequence[int]) -> BlockContents:
         """The selection list's delete button. The curve block only takes Sections, so each remaining chain goes back
-        as a Section of its own. Set the blocks from the result, then call `selection_changed`."""
+        as a Section of its own. Set the block from the result, then call `selection_changed`."""
         deleted = {i for i in indices if 0 <= i < len(self._lines)}
-        remaining = [line.sources for i, line in enumerate(self._lines) if i not in deleted]
-        features: dict[str, NXOpen.TaggedObject] = {}
-        chains: list[list[NXOpen.NXObject]] = []
-        for sources in remaining:
-            chain: list[NXOpen.NXObject] = []
-            for obj in sources:
-                if isinstance(obj, NXOpen.Features.Feature):
-                    features.setdefault(str(obj.Tag), obj)
-                elif obj not in chain:
-                    chain.append(obj)
-            if chain:
-                chains.append(chain)
+        chains = [list(line.item.curves) for i, line in enumerate(self._lines) if i not in deleted]
         self._close_previews()
         sections = [create_curve_section(self._context.work_part, chain) for chain in chains]
         self._block_sections.extend(sections)  # no feature takes them: destroyed when the dialog closes
-        return BlockContents(tuple(features.values()), tuple(sections))
+        return BlockContents(tuple(sections))
 
     def apply(self, controls: BeadControls) -> OperationResult[str]:
-        """Builds or updates every listed bead to the picked SPEC, names and stamps it, and moves the SPEC's requirement
-        to the row just applied, in one undo mark: a failure anywhere takes everything back. The material and the
-        preferences are never touched. On success the value is the message to show; re-render with
-        `selection_changed`, since the part was read again."""
+        """Creates one BA Bead per chain, or edits the one being edited, to the picked SPEC; names and stamps each;
+        and moves the SPEC's requirement to the row just applied, in one undo mark: a failure anywhere takes everything
+        back. The material and the preferences are never touched. On success the value is the message to show.
+
+        Afterwards: in create mode, clear the curve block (its curves now carry beads) and call `selection_changed`;
+        in edit mode, re-render with `selection_changed`."""
         blocker = self._logic.apply_blocker(self._part, self._targets(), controls)
         spec = controls.picked_spec
         if blocker is not None or spec is None or self._part.body is None:
             return OperationResult.fail(SheetMetalCodes.BEAD_APPLY_BLOCKED, blocker or self._text.choose_spec_first)
 
-        self._close_previews()  # their builders are open on the same features and curves
+        self._close_previews()  # their builders are open on the same curves
         notes: tuple[str, ...] = ()
         with UndoScope(self._context.session, "Create/Update Bead") as undo:
             if not self._build_beads(spec, controls):
@@ -175,6 +185,8 @@ class BeadTool:
             undo.commit()
             notes = refreshed.value or ()
 
+        if self._edited is None:
+            self._lines = []  # built: the block is cleared by the dialog
         self._read_part()
         self._logic.reload_specs()
         self._audit("after Apply")
@@ -272,55 +284,32 @@ class BeadTool:
     # ---- the selection ----
 
     def _trace(self, items: Sequence[SelectedItem]) -> None:
-        """One line per build target: a Bead feature picked directly and a chain of its own curves, or two pattern
-        members of one stamped original, come down to one thing to build; a duplicate's sources fold into its line."""
-        self._lines = []
-        by_key: dict[str, _Line] = {}
-        for item in items:
-            line = self._line_for(item)
-            existing = by_key.get(line.target.key)
-            if existing is not None:
-                existing.sources.extend(line.sources)
-                continue
-            by_key[line.target.key] = line
-            self._lines.append(line)
+        self._lines = [self._line_for(item) for item in items]
 
     def _line_for(self, item: SelectedItem) -> _Line:
-        traceback_service = self._services.traceback
-        if item.bead_feature is not None:
-            trace = traceback_service.trace(item.bead_feature)
-            error = None
-        else:
-            traces = [traceback_service.trace(curve) for curve in item.curves]
-            beads: dict[str, Traceback] = {}
-            for t in traces:
-                if t.existing_feature is not None:
-                    beads.setdefault(str(t.existing_feature.Tag), t)
-            new_curves = sum(1 for t in traces if t.existing_feature is None)
-            error = chain_error(
-                [feature_label(t.existing_feature) for t in beads.values() if t.existing_feature],
-                new_curves,
-                self._text,
-            )
-            if error is not None:
-                trace = Traceback(None, NO_BEAD)  # neither new nor an update: no bead to update
-            else:
-                trace = next(iter(beads.values())) if beads else traces[0]
+        """A chain is a new bead, or in edit mode the edited bead's curves. Curves another bead is built on make the
+        line an error: that bead is changed with its own Edit with Rollback."""
+        edited = self._edited
+        others: dict[str, NXOpen.Features.Feature] = {}
+        for curve in item.curves:
+            bead = self._services.traceback.trace(curve).existing_feature
+            if bead is not None and (edited is None or bead.Tag != edited.Tag):
+                others.setdefault(str(bead.Tag), bead)
+        error = chain_error([feature_label(b) for b in others.values()], self._text)
+        trace = Traceback(edited, BeadAttributes.read_stamp(edited)) if edited is not None else Traceback(None, NO_BEAD)
 
-        feature = trace.existing_feature
-        key = f"F:{feature.Tag}" if feature is not None else "C:" + ",".join(sorted(str(c.Tag) for c in item.curves))
-        anchor = feature if feature is not None else item.curves[0]
+        key = f"F:{edited.Tag}" if edited is not None else "C:" + ",".join(sorted(str(c.Tag) for c in item.curves))
         target = BeadTarget(
             key,
-            self._label(item, trace),
-            anchor.JournalIdentifier,
+            self._label(item),
+            item.curves[0].JournalIdentifier,
             trace.result,
-            str(feature.Tag) if feature is not None else None,
+            str(edited.Tag) if edited is not None else None,
             error,
         )
-        if target.is_unstamped and feature is not None:
+        if target.is_unstamped and edited is not None:
             # An unstamped bead was identified from its geometry when the part was read.
-            on_body = next((b for b in self._part.beads if b.feature_key == str(feature.Tag)), None)
+            on_body = next((b for b in self._part.beads if b.feature_key == str(edited.Tag)), None)
             target = dataclasses.replace(
                 target,
                 matched_spec=on_body.spec_family[0] if on_body is not None and on_body.spec_family else None,
@@ -330,13 +319,10 @@ class BeadTool:
                     else self._text.bead_unidentified_reason(on_body)
                 ),
             )
-        return _Line(item, trace, target, list(item.sources))
+        return _Line(item, trace, target)
 
-    def _label(self, item: SelectedItem, trace: Traceback) -> str:
+    def _label(self, item: SelectedItem) -> str:
         text = self._text
-        if trace.existing_feature is not None:
-            suffix = text.selection_via_pattern_suffix if trace.result.is_pattern_instance else ""
-            return feature_label(trace.existing_feature) + suffix
         first = item.curves[0]
         label = first.Name or text.selection_unnamed(type(first).__name__, first.JournalIdentifier)
         if len(item.curves) > 1:
@@ -379,7 +365,7 @@ class BeadTool:
         first = next((line for line in self._lines if line.target.chain_error is None), None)
         if first is None or self._body is None:
             return None
-        return find_direction(self._context, first.item.curves, first.traceback.existing_feature, self._body)
+        return find_direction(self._context, first.item.curves, self._body)
 
     def _refresh_preview(self, view: BeadView) -> None:
         """With Show Preview on and nothing blocking, previews every bead Apply would build; one that cannot be
@@ -394,7 +380,7 @@ class BeadTool:
             return
         side = height_side(controls.flipped)
         for line in self._lines:
-            preview = self._features.open_preview(line.item.curves, spec, line.traceback.existing_feature, side)
+            preview = self._previewer.open_preview(line.item.curves, spec, side)
             if preview.ok and preview.value is not None:
                 self._previews.append(preview.value)
             else:
@@ -420,21 +406,23 @@ class BeadTool:
     def _build_beads(self, spec: BeadSpecRow, controls: BeadControls) -> bool:
         """False when any bead failed; each failure is logged, and the caller's undo mark takes back the rest."""
         bead_spec = self._logic.stamped_bead_spec(controls, spec)
-        side = height_side(controls.flipped)
+        edited = self._edited
         all_built = True
         for line in self._lines:
-            existing = line.traceback.existing_feature
-            result = self._features.create_or_update(line.item.curves, spec, existing, side)
+            if edited is None:
+                result = self._beads.create(line.item.curves, spec, controls.flipped)
+            else:
+                result = self._beads.edit(edited, line.item.curves, spec, controls.flipped)
             if not result.ok or result.value is None:
                 all_built = False
                 _log.error(
                     "Bead %s failed for '%s': %s",
-                    "create" if existing is None else "update",
+                    "create" if edited is None else "edit",
                     line.target.label,
                     result.message,
                 )
                 continue
             # Named before it is stamped: the namer reads the previous SPEC id the stamp overwrites.
             apply_spec_name(result.value, spec.spec_id)
-            BeadAttributes.stamp(result.value, spec.standard_id, bead_spec, spec.spec_id, is_new=existing is None)
+            BeadAttributes.stamp(result.value, spec.standard_id, bead_spec, spec.spec_id, is_new=edited is None)
         return all_built

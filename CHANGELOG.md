@@ -5,9 +5,22 @@ All notable changes to the public API (`banxopen.sheetmetal`, `banxopen.sheetmet
 ## [Unreleased]
 
 ### Added
+- **BA Bead custom feature** (`BANxOpen.CustomFeature.Bead`). Each bead is now an NX custom feature that owns one native sheet metal Bead as a hidden construction feature, so Edit with Rollback reopens the Bead dialog with its SPEC (proven by the spike on NX 2606):
+  - `register_bead_core()` (`banxopen.sheetmetal.nx`) is the core library's `main`. Its PreUpdate callback creates the native bead, InternalFeaturePreUpdate re-drives its side and curves, CreateFeatureGeometry reports its errors, and Information shows the SPEC and values.
+  - `edited_bead()`: the BA Bead Edit with Rollback opened the dialog on, or None.
+  - `BEAD_CF_CLASS`: the class name for `CustomFeatureConfiguration.xml`.
+  - The custom feature's height, radius and die radius are expressions whose formulas name the SPEC's shared `Bead_<SPEC>_*` expressions. Its SPEC is the user-attribute stamp, as before, now on the custom feature. Its name keeps the SPEC prefix: `B1005010-2_BA Bead(12)`.
+- `BeadTool.open(controls, edited=...)`, `BeadTool.is_editing` and `BeadTool.initial_curve_sections()` (edit mode: a copy of the bead's curves for the curve block, so Cancel leaves the bead untouched).
 - `SheetMetalServices.body_thicknesses(body_ids)`: many bodies' thicknesses in one pass over the part. `body_thickness_of` scans the part and re-reads the preferences on every call.
 
 ### Changed
+- **Breaking:** a bead is a BA Bead custom feature. Plain native Bead features are no longer recognised by the dialog, the inventory, the Requirements or the material checks. They were never deployed. A bead's body and geometry are read off the native Bead it owns.
+- **Breaking:** the Bead dialog has no feature block.
+  - `BeadTool.selection_changed(curve_block_objects, controls)` drops the feature block argument.
+  - `BlockContents` holds `curve_sections` only.
+  - Apply creates one BA Bead per chain, or edits the one bead being edited. A bead is changed through Edit with Rollback, not by re-selecting its curves.
+- In create mode, a chain whose curves already carry a bead blocks Apply and points to Edit with Rollback (`selection_curves_in_beads`, which replaces `selection_mixed_with_new_curves` and `selection_spans_beads`). An edit takes exactly one chain (`edit_takes_one_chain`). After a create Apply, the dialog clears its curve block.
+- `BeadToolLogic.editing` (the edited bead's label) and the text `mode_editing_bead`, `bead_information`, `bead_update_failed`. `chain_error(bead_labels, text)` drops `new_curves`. `mode_begin`, `nothing_selected` and the bead-refusal fix no longer mention selecting bead features.
 - **Breaking:** targets NX 2606 (Designcenter) and its embedded CPython 3.12. `requires-python` is now `==3.12.*` (was `==3.11.*`), and the code uses 3.12+ syntax (type-parameter generics such as `class OperationResult[T]`), so it no longer runs on NX 2412's Python 3.11.
 - Every module starts with `from __future__ import annotations`, enforced by ruff (`required-imports`). Python 3.12 evaluates annotations as soon as the code is run, so a class naming itself in an annotation, or a name imported only under `TYPE_CHECKING`, raised `NameError` on import (for example `from banxopen.foundation.nx import NxSessionContext`). Multi-exception `except` clauses are parenthesised again (`except A, B:` needs Python 3.14).
 
