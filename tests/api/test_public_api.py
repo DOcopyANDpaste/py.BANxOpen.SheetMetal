@@ -16,11 +16,17 @@ def test_every_exported_name_exists():
     assert not missing
 
 
-def test_the_nx_api_lists_its_names_and_each_exists():
-    with fake_nxopen():
-        nx = importlib.import_module("banxopen.sheetmetal.nx")
-        assert set(nx.__all__) == {"SheetMetalServices"}
-        assert all(hasattr(nx, name) for name in nx.__all__)
+def test_the_nx_api_imports_without_nx_and_lists_its_names():
+    nx = importlib.import_module("banxopen.sheetmetal.nx")
+    assert set(nx.__all__) == {
+        "BEAD_CF_CLASS",
+        "BeadTool",
+        "BlockContents",
+        "SheetMetalServices",
+        "create_curve_section",
+        "edited_bead",
+        "register_bead_core",
+    }
 
 
 @pytest.mark.parametrize("module", ["beads", "preferences", "requirements", "services"])
