@@ -192,6 +192,11 @@ class BeadTool:
         self._audit("after Apply")
         return OperationResult.success(self._text.applied_with_notes(notes) if notes else self._text.applied)
 
+    def discard_previews(self) -> None:
+        """Takes every preview down. For a dialog that failed half-way through a gesture and redraws an earlier state:
+        a preview left up would show a bead for a SPEC the dialog no longer has picked."""
+        self._close_previews()
+
     def close(self) -> None:
         """Removes any live preview and the Sections handed to the curve block."""
         self._close_previews()

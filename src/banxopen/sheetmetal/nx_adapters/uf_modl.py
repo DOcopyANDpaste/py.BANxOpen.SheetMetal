@@ -3,6 +3,11 @@
 NX 2412 ships no Python stubs for `NXOpen.UF`, so neither pyright nor the tests can check these. Each function states
 the Python shape it assumes; `scripts/smoke_sheetmetal.py` prints what NX actually returns. [verify] marks an
 assumption not yet confirmed in NX.
+
+Python spreads UF_MODL over several UFSession attributes (Modeling, Modl, ModlFeatures, ModlGeneral, ModlSmd, ModlUi),
+where C# has them all on UFSession.Modl, and the core UF_* calls are on `Uf`, not `UF`: a C# call cannot be ported as
+is. The owner of each call below was read off the method tables in NX 2412's NXOpen_UF.pyd; the smoke script's [4a]
+step confirms them in the running NX. A tag is a plain int in Python (no `NXOpen.Tag`), so the null tag is 0.
 """
 
 # pyright: reportAttributeAccessIssue=false, reportUnknownMemberType=false, reportUnknownVariableType=false
@@ -11,42 +16,43 @@ assumption not yet confirmed in NX.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Final
+
+NULL_TAG: Final = 0
 
 Point = tuple[float, float, float]
 
 
 def curve_point(uf: Any, curve_tag: Any, parameter: float) -> Point:
-    """UF_MODL_ask_curve_props at a normalised parameter (0 start, 1 end). [verify] Python returns
-    (point, tangent, p_norm, b_norm, torsion, rad_of_cur) rather than filling out-arrays."""
-    result = uf.Modl.AskCurveProps(curve_tag, parameter)
+    """UF_MODL_ask_curve_props at a normalised parameter (0 start, 1 end). On UFSession.ModlGeneral, not Modl (an
+    AttributeError in 2606); the binding's docstring gives AskCurveProps(curveId, parm) returning
+    (point, tangent, pNorm, bNorm, torsion, radOfCur)."""
+    result = uf.ModlGeneral.AskCurveProps(curve_tag, parameter)
     point = result[0]
     return float(point[0]), float(point[1]), float(point[2])
 
 
 def nearest_face_normal(uf: Any, face_tags: Sequence[Any], point: Point) -> Point | None:
-    """The normal of the face nearest `point`, at the nearest point on it, or None when there are no faces.
-    [verify] AskMinimumDist(obj1, obj2=Tag.Null, guess1_given, guess1, guess2_given, guess2) returns
-    (distance, pt_on_obj1, pt_on_obj2); AskFaceParm(face, point) returns (parm, face_pnt); AskFaceProps(face, parm)
-    returns (point, u1, v1, u2, v2, unit_norm, radii)."""
-    import NXOpen
-
+    """The normal of the face nearest `point`, at the nearest point on it, or None when there are no faces. All three
+    are on UFSession.Modeling, not Modl (an AttributeError in 2606). The binding's docstrings: AskMinimumDist(object1,
+    object2, guess1Given, guess1, guess2Given, guess2) returns (minDist, ptOnObj1, ptOnObj2); AskFaceParm(faceId,
+    refPnt) returns (parm, facePnt); AskFaceProps(faceId, param) returns (point, u1, v1, u2, v2, unitNorm, radii)."""
     nearest: tuple[float, Any, Any] | None = None
     for face in face_tags:
-        distance, on_face, _ = uf.Modl.AskMinimumDist(face, NXOpen.Tag.Null, 0, [0.0, 0.0, 0.0], 1, list(point))
+        distance, on_face, _ = uf.Modeling.AskMinimumDist(face, NULL_TAG, 0, [0.0, 0.0, 0.0], 1, list(point))
         if nearest is None or distance < nearest[0]:
             nearest = (distance, face, on_face)
     if nearest is None:
         return None
     _, face, on_face = nearest
-    parameter, _ = uf.Modl.AskFaceParm(face, on_face)
-    normal = uf.Modl.AskFaceProps(face, parameter)[5]
+    parameter, _ = uf.Modeling.AskFaceParm(face, on_face)
+    normal = uf.Modeling.AskFaceProps(face, parameter)[5]
     return float(normal[0]), float(normal[1]), float(normal[2])
 
 
 def fail_message(uf: Any, code: int) -> str:
-    """UF_get_fail_message. [verify] Python returns the message string."""
-    return str(uf.UF.GetFailMessage(code))
+    """UF_get_fail_message, on UFSession.Uf. [verify] Python returns the message string."""
+    return str(uf.Uf.GetFailMessage(code))
 
 
 def is_deleted(uf: Any, tag: Any) -> bool:
