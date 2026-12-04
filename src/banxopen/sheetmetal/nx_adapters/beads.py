@@ -39,7 +39,6 @@ __all__ = [
     "BeadTraceback",
     "NxBeadInventory",
     "Traceback",
-    "apply_spec_name",
     "feature_label",
     "is_bead_feature",
     "read_bead_geometry",
@@ -123,39 +122,6 @@ class BeadAttributes:
             created_utc,
             bead_spec=BeadAttributes.read(feature, BeadAttributes.BEAD_SPEC),
         )
-
-
-def apply_spec_name(feature: NXOpen.Features.Feature, spec_id: str) -> bool:
-    """Puts the SPEC in front of the feature's own name ("B1005010-2_BEAD(12)"), replacing a prefix this wrote for a
-    previous SPEC (read off the stamp, so call it BEFORE `BeadAttributes.stamp`). Cosmetic: a refused rename is logged,
-    never a reason to fail the bead."""
-    try:
-        current = feature.GetFeatureName()
-    except NXOpen.NXException as ex:
-        _log.warning("Could not read a bead's name to put SPEC %s in front of it: %s", spec_id, nx_error_detail(ex))
-        return False
-    try:
-        previous = BeadAttributes.read(feature, BeadAttributes.SPEC_ID)
-    except NXOpen.NXException:
-        previous = None
-    base = current
-    if previous and current.upper().startswith(f"{previous}_".upper()):
-        base = current[len(previous) + 1 :]
-    name = f"{spec_id}_{base}"
-    if name == current:
-        return True
-    try:
-        feature.SetName(name)
-        return True
-    except NXOpen.NXException as ex:
-        _log.warning(
-            "Could not rename bead '%s' to '%s': %s. The bead itself is built and stamped with SPEC %s.",
-            current,
-            name,
-            nx_error_detail(ex),
-            spec_id,
-        )
-        return False
 
 
 @dataclass(frozen=True, slots=True)
