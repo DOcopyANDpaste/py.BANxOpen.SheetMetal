@@ -8,6 +8,7 @@ Read-only:
   1. SheetMetalServices.create (config root, standards file, bead settings)
   2. Standards and the part's Sheet Metal Preferences
   3. every feature's FeatureType and whether it is a BA Bead; each BA Bead's internal Bead, stamp and geometry
+  4a. which UFSession attribute owns each UF call the library makes
   4. UF curve end points on the first BA Bead's curve, and the direction-arrow face normal
   5. the bead tool's view on open (status, blocking, warnings), then closed
 Nothing is committed: the requirement sync on open runs inside an undo scope this script never commits.
@@ -33,6 +34,9 @@ from banxopen.sheetmetal.nx_adapters import uf_modl  # noqa: E402
 from banxopen.sheetmetal.nx_adapters.bead_custom_feature import bead_chain  # noqa: E402
 from banxopen.sheetmetal.nx_adapters.bead_feature_class import internal_bead  # noqa: E402
 from banxopen.sheetmetal.nx_adapters.beads import BeadAttributes, is_bead_feature, read_bead_geometry  # noqa: E402
+
+# UFSession attributes that may own a UF call used in uf_modl.py (the Python binding splits UF_MODL).
+_UF_OWNERS = ("Modeling", "Modl", "ModlFeatures", "ModlGeneral", "ModlSmd", "ModlUi", "Misc", "Obj", "Uf")
 
 
 def main() -> None:
@@ -73,10 +77,15 @@ def main() -> None:
             say(f"        stamp={BeadAttributes.read_stamp(bead)}")
             say(f"        geometry={read_bead_geometry(ctx, bead, 0.0)}")
 
+        say("[4a] UF call owners:")
+        for method in ("AskCurveProps", "AskMinimumDist", "AskFaceParm", "AskFaceProps", "AskStatus", "GetFailMessage"):
+            owners = [a for a in _UF_OWNERS if hasattr(getattr(ctx.uf, a, None), method)]
+            say(f"      {method}: {owners or 'NOT FOUND'}")
+
         if beads:
             curve = next(iter(bead_chain(beads[0])), None)
             if curve is not None:
-                say(f"[4] AskCurveProps raw: {ctx.uf.Modl.AskCurveProps(curve.Tag, 0.0)!r}")
+                say(f"[4] AskCurveProps raw: {ctx.uf.ModlGeneral.AskCurveProps(curve.Tag, 0.0)!r}")
                 start, end = uf_modl.curve_point(ctx.uf, curve.Tag, 0.0), uf_modl.curve_point(ctx.uf, curve.Tag, 1.0)
                 say(f"    start={start} end={end}")
                 deleted = uf_modl.is_deleted(ctx.uf, curve.Tag)
