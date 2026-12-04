@@ -4,6 +4,9 @@ All notable changes to the public API (`banxopen.sheetmetal`, `banxopen.sheetmet
 
 ## [Unreleased]
 
+### Fixed
+- Refreshing the requirement expressions deletes its undo mark by its name (`DeleteUndoMark(mark, name)`, as Siemens' EditExpression sample does), not `None`, which NX's Python binding may refuse as it did for `CreateRequirementBuilder`.
+
 ### Added
 - `SheetMetalServices.body_thicknesses(body_ids)`: many bodies' thicknesses in one pass over the part. `body_thickness_of` scans the part and re-reads the preferences on every call.
 
