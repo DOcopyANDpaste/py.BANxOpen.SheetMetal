@@ -12,6 +12,9 @@ The code only the Bead dialog uses now lives in the Bead tool (`banxopen.bead`),
 - 71 Bead dialog messages leave `SheetMetalText` for `banxopen.bead.text.BeadText` (the mode, the selection list, the preferences label, Apply's blockers and warnings). `selection_via_pattern_suffix`, which nothing used, is gone.
 - `apply_spec_name` moves to the Bead tool (only it renames a bead). `find_expression` moves to Foundation (`banxopen.foundation.nx`).
 
+### Fixed
+- Refreshing the requirement expressions deletes its undo mark by its name (`DeleteUndoMark(mark, name)`, as Siemens' EditExpression sample does), not `None`, which NX's Python binding may refuse as it did for `CreateRequirementBuilder`.
+
 ### Added
 - `banxopen.sheetmetal.nx_beads`: the BA Bead's identity (`BEAD_CF_CLASS`, `BEAD_SCHEMA` and its attribute names, `INTERNAL_BEAD_NAME`), `is_bead_feature`, `internal_bead`, `bead_section`, `section_curves`, `BeadAttributes`, `BeadTraceback`, `Traceback`, `NxBeadInventory`, `read_bead_geometry`, `feature_label`. Light on purpose (no services), so a custom feature's core library can import it.
 - `banxopen.sheetmetal.nx` exports `read_body_profile` and `NxSheetMetalPreferences`. It imports its names directly now, instead of resolving them lazily; tests import it under `banxopen.foundation.testing.fake_nxopen`.

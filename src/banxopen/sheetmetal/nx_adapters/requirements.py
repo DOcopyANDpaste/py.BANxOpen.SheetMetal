@@ -202,11 +202,12 @@ class SheetMetalRequirementService:
     def _update_now(self) -> None:
         """On an invisible mark nested in the caller's: the caller's mark still takes the whole Apply back."""
         session = self._context.session
-        mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Invisible, "Update requirement expressions")
+        name = "Update requirement expressions"
+        mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Invisible, name)
         errors = session.UpdateManager.DoUpdate(mark)
         if errors:
             _log.warning("NX reported %s update error(s) while refreshing the requirement expressions.", errors)
-        session.DeleteUndoMark(mark, None)
+        session.DeleteUndoMark(mark, name)  # the mark's name, as Siemens' EditExpression sample does; not None
 
 
 class RefreshRequirementsExecutor:
