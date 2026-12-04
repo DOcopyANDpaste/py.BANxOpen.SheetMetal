@@ -1,20 +1,23 @@
 # Changelog
 
-All notable changes to the public API (`banxopen.sheetmetal`, `banxopen.sheetmetal.nx`). Versioning is semantic, measured on the public API.
+All notable changes to the public API (`banxopen.sheetmetal`, `banxopen.sheetmetal.nx`, `banxopen.sheetmetal.nx_beads`). Versioning is semantic, measured on the public API.
 
-## [1.0.0] - Unreleased (first release to users)
+## [2.0.0] - Unreleased
 
-The first release of BANxOpen SheetMetal to users, shipped with the Material Assignment tool. From here on, versions follow semantic versioning measured on the public API.
-
-### Removed before the first release
-- The Bead dialog's code (`BeadTool`, `BeadControls`, `BeadView`, `SpecPreview`, `create_curve_section`, the preview, selection and UF helpers, and the dialog's messages in `SheetMetalText`). It belongs to the Bead tool, which ships later. SheetMetal keeps what every tool applies alike, including the bead inventory and traceback that Material Assignment's bead constraint reads. This also removes `import NXOpen.Features.SheetMetal`, which fails in some NX interpreters.
-- `banxopen.sheetmetal.nx` imports its names directly instead of resolving them lazily; tests import it under Foundation's `fake_nxopen`.
-
-
-### Fixed
-- Refreshing the requirement expressions deletes its undo mark by its name (`DeleteUndoMark(mark, name)`, as Siemens' EditExpression sample does), not `None`, which NX's Python binding may refuse as it did for `CreateRequirementBuilder`.
+### Moved to the Bead tool (breaking)
+The code only the Bead dialog uses now lives in the Bead tool (`banxopen.bead`), so a change to the dialog no longer touches this shared library. SheetMetal keeps the rules every tool applies alike, and what a BA Bead *is*.
+- `BeadTool`, `BlockContents`, `register_bead_core`, `edited_bead`, `create_curve_section` (`banxopen.sheetmetal.nx`) → `banxopen.bead.session` / `banxopen.bead.feature`.
+- `BeadControls`, `BeadView`, `SpecPreview` and the dialog's decisions (`banxopen.sheetmetal`, `core/tools/bead_tool.py`) → `banxopen.bead.logic`.
+- The preview, selection-to-chains, direction arrow, SPEC expressions and UF helpers (`nx_adapters/features.py`, `uf_modl.py`) → `banxopen.bead.preview`, `session`, `uf`.
+- 71 Bead dialog messages leave `SheetMetalText` for `banxopen.bead.text.BeadText` (the mode, the selection list, the preferences label, Apply's blockers and warnings). `selection_via_pattern_suffix`, which nothing used, is gone.
+- `apply_spec_name` moves to the Bead tool (only it renames a bead). `find_expression` moves to Foundation (`banxopen.foundation.nx`).
 
 ### Added
+- `banxopen.sheetmetal.nx_beads`: the BA Bead's identity (`BEAD_CF_CLASS`, `BEAD_SCHEMA` and its attribute names, `INTERNAL_BEAD_NAME`), `is_bead_feature`, `internal_bead`, `bead_section`, `section_curves`, `BeadAttributes`, `BeadTraceback`, `Traceback`, `NxBeadInventory`, `read_bead_geometry`, `feature_label`. Light on purpose (no services), so a custom feature's core library can import it.
+- `banxopen.sheetmetal.nx` exports `read_body_profile` and `NxSheetMetalPreferences`. It imports its names directly now, instead of resolving them lazily; tests import it under `banxopen.foundation.testing.fake_nxopen`.
+- `format_short` and `is_spec_data_failure` (`banxopen.sheetmetal`). The BA Bead core library imported `format_short` from here although it was never exported, so it could not have loaded even once its other import was fixed.
+
+### Added (before the move; now in the Bead tool)
 - **BA Bead custom feature** (`BANxOpen.CustomFeature.Bead`). Each bead is now an NX custom feature that owns one native sheet metal Bead as a hidden construction feature, so Edit with Rollback reopens the Bead dialog with its SPEC (proven by the spike on NX 2606):
   - `register_bead_core()` (`banxopen.sheetmetal.nx`) is the core library's `main`. Its PreUpdate callback creates the native bead, InternalFeaturePreUpdate re-drives its side and curves, CreateFeatureGeometry reports its errors, and Information shows the SPEC and values.
   - `edited_bead()`: the BA Bead Edit with Rollback opened the dialog on, or None.
