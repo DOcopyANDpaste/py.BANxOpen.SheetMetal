@@ -198,19 +198,35 @@ class BeadPreview:
         self._section = section
 
     def close(self) -> None:
+        """On Cancel, NX undoes to the dialog's own marks before the dialog is disposed, and that deletes the builder
+        and its preview: then there is nothing left to remove. Otherwise each step runs on its own, attribute reads
+        included, so one failure cannot stop the rest."""
         builder, self._builder = self._builder, None
         if builder is None:
             return
-        for step, action in (
-            ("Removing a bead preview", builder.PreviewBuilder.DeletePreview),
-            ("Destroying a bead preview builder", builder.Destroy),
-        ):
-            try:
-                action()
-            except NXOpen.NXException as ex:  # a preview NX already dropped must not stop the builder going
-                _log.warning("%s failed: %s", step, nx_error_detail(ex))
+        if _builder_gone(self._context, builder):
+            _log.info("A bead preview was already removed by NX (the dialog's undo on Cancel deletes its builder).")
+        else:
+            for step, action in (
+                ("Removing a bead preview", lambda: builder.PreviewBuilder.DeletePreview()),
+                ("Destroying a bead preview builder", lambda: builder.Destroy()),
+            ):
+                try:
+                    action()
+                except NXOpen.NXException as ex:  # a preview NX already dropped must not stop the builder going
+                    _log.warning("%s failed: %s", step, nx_error_detail(ex))
         destroy_section(self._context, self._section)
         self._section = None
+
+
+def _builder_gone(context: NxSessionContext, builder: Any) -> bool:
+    """Deleted, not merely "not alive": an open builder is a temporary object. A wrapper NX no longer backs can raise
+    even when asked its tag; that counts as gone too."""
+    try:
+        tag = builder.Tag
+    except NXOpen.NXException:
+        return True
+    return uf_modl.is_deleted(context.uf, tag)
 
 
 class BeadPreviewService:
