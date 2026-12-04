@@ -1,7 +1,6 @@
 """What a BA Bead is in NX: a custom feature of class `BEAD_CF_CLASS` that owns one native sheet metal Bead as a
-construction feature (proven by the spike on NX 2606). This module only identifies and reads one; the core callbacks
-and the create/edit service are in `bead_custom_feature`. It imports neither `beads` nor `features`, so both can use
-it."""
+construction feature (proven by the spike on NX 2606). This module only identifies and reads one: building one is the
+Bead tool's (`banxopen.bead.feature`). Public through `banxopen.sheetmetal.nx_beads`."""
 
 # NX 2412's Python stubs declare instance methods without `self` and type enum members as int; these rules would only
 # report those stub defects here.
