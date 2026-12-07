@@ -1,5 +1,6 @@
-"""Bead features in NX: what counts as one, the provenance stamp, tracing a selection back to a bead (through
-patterns), measuring an unstamped one, naming, and the per-body inventory the bead constraint reads."""
+"""Beads in NX: the provenance stamp, tracing a selection back to a bead (through patterns), measuring an unstamped
+one, naming, and the per-body inventory the bead constraint reads. A bead is a BA Bead custom feature
+(`bead_feature_class`); its geometry and body are those of the native Bead it owns."""
 
 # pyright: reportAttributeAccessIssue=false, reportArgumentType=false, reportReturnType=false
 # pyright: reportCallIssue=false, reportGeneralTypeIssues=false
@@ -26,20 +27,23 @@ from banxopen.sheetmetal import (
     UnstampedFeature,
     __version__,
 )
+from banxopen.sheetmetal.nx_adapters.bead_feature_class import (
+    bead_curves,
+    internal_bead,
+    is_bead_feature,
+)
+
+__all__ = [
+    "BeadAttributes",
+    "BeadTraceback",
+    "NxBeadInventory",
+    "Traceback",
+    "feature_label",
+    "is_bead_feature",
+    "read_bead_geometry",
+]
 
 _log = logging.getLogger(__name__)
-
-BEAD_FEATURE_TYPE: Final = "BEAD"
-"""BEST GUESS: inferred from NX's short-code naming of sheet metal feature types, not yet confirmed against a live
-`Feature.FeatureType`. [verify] with scripts/smoke_sheetmetal.py."""
-
-
-def is_bead_feature(feature: NXOpen.Features.Feature) -> bool:
-    """One place, so the traceback and the selection expander agree on what a bead is."""
-    try:
-        return str(feature.FeatureType).upper() == BEAD_FEATURE_TYPE
-    except NXOpen.NXException:
-        return False
 
 
 def feature_label(feature: NXOpen.Features.Feature) -> str:
@@ -119,39 +123,6 @@ class BeadAttributes:
         )
 
 
-def apply_spec_name(feature: NXOpen.Features.Feature, spec_id: str) -> bool:
-    """Puts the SPEC in front of the feature's own name ("B1005010-2_BEAD(12)"), replacing a prefix this wrote for a
-    previous SPEC (read off the stamp, so call it BEFORE `BeadAttributes.stamp`). Cosmetic: a refused rename is logged,
-    never a reason to fail the bead."""
-    try:
-        current = feature.GetFeatureName()
-    except NXOpen.NXException as ex:
-        _log.warning("Could not read a bead's name to put SPEC %s in front of it: %s", spec_id, nx_error_detail(ex))
-        return False
-    try:
-        previous = BeadAttributes.read(feature, BeadAttributes.SPEC_ID)
-    except NXOpen.NXException:
-        previous = None
-    base = current
-    if previous and current.upper().startswith(f"{previous}_".upper()):
-        base = current[len(previous) + 1 :]
-    name = f"{spec_id}_{base}"
-    if name == current:
-        return True
-    try:
-        feature.SetName(name)
-        return True
-    except NXOpen.NXException as ex:
-        _log.warning(
-            "Could not rename bead '%s' to '%s': %s. The bead itself is built and stamped with SPEC %s.",
-            current,
-            name,
-            nx_error_detail(ex),
-            spec_id,
-        )
-        return False
-
-
 @dataclass(frozen=True, slots=True)
 class Traceback:
     """`existing_feature` is the bead a selection resolves to: for a pattern member, its stamped original."""
@@ -192,12 +163,13 @@ class BeadTraceback:
         return None
 
     def _uses_curve(self, feature: NXOpen.Features.Feature, curve: NXOpen.NXObject) -> bool:
-        """Off the feature's own sections: an edit builder per bead rolled the model back while open."""
+        """Off the custom feature's stored curves: an edit builder per bead would roll the model back while open."""
         try:
-            return any(c.Tag == curve.Tag for section in feature.GetSections() for c in section.GetOutputCurves())
+            curves = bead_curves(feature)
         except NXOpen.NXException as ex:
-            _log.warning("Could not read the sections of '%s': %s", feature_label(feature), nx_error_detail(ex))
+            _log.warning("Could not read the curves of '%s': %s", feature_label(feature), nx_error_detail(ex))
             return False
+        return any(c.Tag == curve.Tag for c in curves)
 
     def _stamped_pattern_original(self, instance: NXOpen.Features.Feature) -> NXOpen.Features.Feature | None:
         for feature in self._context.work_part.Features:
@@ -220,11 +192,16 @@ class BeadTraceback:
 def read_bead_geometry(
     context: NxSessionContext, feature: NXOpen.Features.Feature, thickness: float
 ) -> BeadGeometry | None:
-    """Reads back what the feature service writes (Height, Radius, DieRadius), in the units it writes them, so a bead
-    the tool built round-trips to its SPEC. None when the bead cannot be opened: "cannot be identified"."""
+    """Reads back what the feature service writes (Height, Radius, DieRadius), in the units it writes them, off the
+    native Bead the custom feature owns, so a bead the tool built round-trips to its SPEC. None when the bead cannot be
+    opened: "cannot be identified"."""
     manager = context.work_part.Features.SheetmetalManager
     try:
-        builder = manager.CreateBeadFeatureBuilder(feature)
+        bead = internal_bead(feature)
+        if bead is None:
+            _log.warning("Bead '%s' owns no native Bead to read its geometry from.", feature_label(feature))
+            return None
+        builder = manager.CreateBeadFeatureBuilder(bead)
     except NXOpen.NXException as ex:
         _log.warning("Could not open bead '%s' to read its geometry: %s", feature_label(feature), nx_error_detail(ex))
         return None
@@ -284,7 +261,16 @@ class NxBeadInventory:
 
     @staticmethod
     def _body_of(feature: NXOpen.Features.Feature, body_id: BodyId) -> NXOpen.Body | None:
+        """The body a bead forms, read off the native Bead it owns: the custom feature makes no body of its own
+        (IsWithoutBody). None for anything that is not a bead."""
+        if not is_bead_feature(feature):
+            return None
+        bead = internal_bead(feature)
+        if bead is None:
+            _log.warning("Bead '%s' owns no native Bead; it is left out of the inventory.", feature_label(feature))
+            return None
         try:
-            return next((b for b in feature.GetBodies() if BodyResolver.body_id(b) == body_id), None)
-        except NXOpen.NXException:
-            return None  # datums and sketches have no body and throw; they are never beads
+            return next((b for b in bead.GetBodies() if BodyResolver.body_id(b) == body_id), None)
+        except NXOpen.NXException as ex:
+            _log.warning("Could not read the body of bead '%s': %s", feature_label(feature), nx_error_detail(ex))
+            return None

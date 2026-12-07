@@ -1,4 +1,5 @@
-"""The Material Assignment dialog's sheet metal support (moved from its SheetMetalSupport folder)."""
+"""The Material Assignment dialog's sheet metal support (moved from its SheetMetalSupport folder). The Bead dialog's
+decisions are tested in the Bead tool."""
 
 from __future__ import annotations
 
