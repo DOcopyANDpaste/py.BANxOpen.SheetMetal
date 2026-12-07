@@ -13,6 +13,7 @@ The code only the Bead dialog uses now lives in the Bead tool (`banxopen.bead`),
 - `apply_spec_name` moves to the Bead tool (only it renames a bead). `find_expression` moves to Foundation (`banxopen.foundation.nx`).
 
 ### Fixed
+- **Breaking (BA Bead schema): a BA Bead stores its curves, not a Section.** `CURVES` (a tag array) replaces `SECTION`, and `bead_curves(feature)` replaces `bead_section` (`nx_beads`). The stored Section was built in code, and NX could not re-evaluate it once the model was rolled back (`Missing section string`). So Edit with Rollback showed no curves, and the bead failed to update after Cancel. This follows Siemens' TelescopeMirror, which stores its input curves. BA Beads made before this change must be deleted and made again (none were deployed).
 - Refreshing the requirement expressions deletes its undo mark by its name (`DeleteUndoMark(mark, name)`, as Siemens' EditExpression sample does), not `None`, which NX's Python binding may refuse as it did for `CreateRequirementBuilder`.
 
 ### Added

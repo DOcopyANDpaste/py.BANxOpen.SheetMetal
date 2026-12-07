@@ -24,7 +24,7 @@ BEAD_CF_CLASS: Final = "BANxOpen.CustomFeature.Bead"
 INTERNAL_BEAD_NAME: Final = "BANxOpenBead"
 """The construction Bead's feature name: how the custom feature finds it again."""
 
-SECTION: Final = "section"
+CURVES: Final = "curves"
 HEIGHT: Final = "height"
 RADIUS: Final = "radius"
 DIE_RADIUS: Final = "die_radius"
@@ -33,15 +33,18 @@ FLIPPED: Final = "flipped"
 BEAD_SCHEMA: Final = CustomFeatureSchema(
     BEAD_CF_CLASS,
     (
-        CustomAttributeSpec.tag(SECTION),
+        CustomAttributeSpec.tag_array(CURVES),
         CustomAttributeSpec.expression(HEIGHT),
         CustomAttributeSpec.expression(RADIUS),
         CustomAttributeSpec.expression(DIE_RADIUS),
         CustomAttributeSpec.logical(FLIPPED),
     ),
 )
-"""What the update callbacks need. The expressions' formulas name the SPEC's shared `Bead_<SPEC>_*` expressions. The
-SPEC itself is the feature's user-attribute stamp (`BeadAttributes`), as before."""
+"""What the update callbacks need. The input curves are stored as such (a tag array), as Siemens' TelescopeMirror
+stores its inputs, not as a Section: a Section built in code and stored on the feature cannot be re-evaluated once NX
+has rolled the model back ("Missing section string", NX 2606), which broke Edit with Rollback. The update code builds
+the native Bead's own Section from the curves each time. The expressions' formulas name the SPEC's shared
+`Bead_<SPEC>_*` expressions. The SPEC itself is the feature's user-attribute stamp (`BeadAttributes`)."""
 
 
 def is_bead_feature(feature: NXOpen.Features.Feature) -> bool:
@@ -63,9 +66,10 @@ def internal_bead(feature: NXOpen.Features.CustomFeature) -> NXOpen.Features.Fea
     return find_construction_feature(feature, INTERNAL_BEAD_NAME)
 
 
-def bead_section(feature: NXOpen.Features.CustomFeature) -> NXOpen.Section:
-    """The custom feature's own Section (its input curves)."""
-    return feature.FeatureData.CustomTagAttributeByName(SECTION).Value
+def bead_curves(feature: NXOpen.Features.CustomFeature) -> list[NXOpen.NXObject]:
+    """The curves the BA Bead is built on, read straight off its data: nothing to evaluate, so this also works while
+    NX has the model rolled back (Edit with Rollback). Raises NXException when the feature's data cannot be read."""
+    return list(feature.FeatureData.CustomTagArrayAttributeByName(CURVES).GetValues())
 
 
 def section_curves(section: NXOpen.Section) -> list[NXOpen.NXObject]:
