@@ -21,7 +21,7 @@ from banxopen.foundation import (
     RequirementRead,
     RequirementSpec,
 )
-from banxopen.foundation.nx import BodyResolver, NxSessionContext, nx_error_detail
+from banxopen.foundation.nx import BodyResolver, NxSessionContext, find_expression, nx_error_detail
 from banxopen.materials import MaterialsCodes, SideEffectInstruction
 from banxopen.sheetmetal import (
     BEAD_DOMAIN,
@@ -41,7 +41,6 @@ from banxopen.sheetmetal import (
     resolve_beads_on_body,
 )
 from banxopen.sheetmetal.core.requirements.requirements import RebuiltSpecs
-from banxopen.sheetmetal.nx_adapters.features import find_expression
 from banxopen.sheetmetal.nx_adapters.preferences import NxSheetMetalPreferences
 
 _log = logging.getLogger(__name__)

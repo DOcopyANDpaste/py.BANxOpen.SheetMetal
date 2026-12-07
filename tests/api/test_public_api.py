@@ -1,4 +1,5 @@
-"""The public API imports without NX, and the NX API resolves lazily."""
+"""The public API: the pure one imports without NX; the NX one, and every NX module, imports under the NXOpen
+stand-in, which is what catches a wrong import name without NX."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import importlib
 import pytest
 
 import banxopen.sheetmetal as sheetmetal
+from banxopen.foundation.testing import fake_nxopen
 
 
 def test_every_exported_name_exists():
@@ -14,17 +16,18 @@ def test_every_exported_name_exists():
     assert not missing
 
 
-def test_the_nx_api_imports_without_nx_and_lists_its_names():
-    nx = importlib.import_module("banxopen.sheetmetal.nx")
-    assert set(nx.__all__) == {"BeadTool", "BlockContents", "SheetMetalServices", "create_curve_section"}
+def test_the_nx_api_lists_its_names_and_each_exists():
+    with fake_nxopen():
+        nx = importlib.import_module("banxopen.sheetmetal.nx")
+        assert set(nx.__all__) == {"SheetMetalServices"}
+        assert all(hasattr(nx, name) for name in nx.__all__)
 
 
-def test_an_unknown_nx_name_is_an_attribute_error():
-    nx = importlib.import_module("banxopen.sheetmetal.nx")
-    with pytest.raises(AttributeError):
-        _ = nx.NotAThing
+@pytest.mark.parametrize("module", ["beads", "preferences", "requirements", "services"])
+def test_every_nx_module_imports(module: str):
+    with fake_nxopen():
+        importlib.import_module(f"banxopen.sheetmetal.nx_adapters.{module}")
 
 
 def test_the_tool_facades_are_pure():
-    assert sheetmetal.BeadView.__module__ == "banxopen.sheetmetal.core.tools.bead_tool"
     assert sheetmetal.SheetMetalAssignmentSupport.__module__ == "banxopen.sheetmetal.core.tools.assignment_support"

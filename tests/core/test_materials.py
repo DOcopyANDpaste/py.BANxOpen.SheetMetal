@@ -28,7 +28,6 @@ from banxopen.sheetmetal import (
     SheetMetalRowFilter,
     SheetMetalRowGateRule,
     SheetMetalStandardSelection,
-    SheetMetalText,
     SpecDataError,
     SyncSheetMetalPreferenceEffectRule,
     UnstampedFeature,
@@ -566,25 +565,22 @@ def test_an_unstamped_bead_is_identified_by_its_geometry():
     (bead,) = resolve((), [UnstampedFeature("Bead(12)", geometry_of(spec), "7")], spec)
     assert bead.status is BeadSpecStatus.MATCHED
     assert bead.spec_family == (spec,)
-    assert SheetMetalText.DEFAULT.bead_unidentified_reason(bead) is None
 
 
-def test_an_unstamped_bead_matching_several_specs_is_ambiguous_and_says_which():
+def test_an_unstamped_bead_matching_several_specs_is_ambiguous():
     a, b = spec_row("B1005010-1"), spec_row("B1005010-2")
     (bead,) = resolve((), [UnstampedFeature("Bead(12)", geometry_of(a))], a, b)
     assert bead.status is BeadSpecStatus.AMBIGUOUS
     assert not bead.is_spec_known
-    assert "B1005010-2" in (SheetMetalText.DEFAULT.bead_unidentified_reason(bead) or "")
 
 
-def test_unreadable_and_unmatched_beads_say_why():
+def test_unreadable_and_unmatched_beads_are_told_apart():
     beads = resolve(
         (),
         [UnstampedFeature("Bead(1)", None), UnstampedFeature("Bead(2)", geometry_of(spec_row("X", height=9)))],
         spec_row("B1005010-1"),
     )
     assert [b.status for b in beads] == [BeadSpecStatus.GEOMETRY_UNREADABLE, BeadSpecStatus.UNMATCHED]
-    assert all(SheetMetalText.DEFAULT.bead_unidentified_reason(b) for b in beads)
 
 
 def family(spec_id: str, *rows: tuple[float, bool]):

@@ -1,7 +1,7 @@
 """BANxOpen SheetMetal: pure public API. Safe to import without NX.
 
 Three audiences:
-- tools: `BeadView`/`BeadControls` (rendered by the bead dialog, produced by `banxopen.sheetmetal.nx.BeadTool`) and
+- tools: the rules and data they apply alike (SPEC validation, the Material Table, requirements) and
   `SheetMetalAssignmentSupport` (the Material Assignment dialog's sheet metal decisions);
 - feature domains: the ports and rules a louver or joggle domain reuses;
 - both: the standards file, preference and SPEC data types, `SheetMetalCodes`, `SheetMetalText`.
@@ -81,7 +81,6 @@ from banxopen.sheetmetal.core.tools.assignment_support import (
     SheetMetalAssignmentSupport,
     SyncAction,
 )
-from banxopen.sheetmetal.core.tools.bead_tool import BeadControls, BeadView, SpecPreview
 from banxopen.sheetmetal.model.beads import (
     EMPTY_INVENTORY,
     NO_BEAD,
@@ -118,7 +117,7 @@ from banxopen.sheetmetal.model.table import (
 from banxopen.sheetmetal.model.thickness import TOLERANCE_INCHES, format_thickness, thickness_matches
 from banxopen.sheetmetal.text import SheetMetalText
 
-__version__ = "1.1.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "BEAD_DOMAIN",
@@ -132,7 +131,6 @@ __all__ = [
     "REQUIREMENT_DOMAIN",
     "TOLERANCE_INCHES",
     "UNSTAMPED_BEAD",
-    "BeadControls",
     "BeadFeatureParameter",
     "BeadGeometry",
     "BeadMaterialConstraintProvider",
@@ -152,7 +150,6 @@ __all__ = [
     "BeadTracebackResult",
     "BeadValidationContext",
     "BeadValidationResult",
-    "BeadView",
     "BodyCheck",
     "BodyFeatureInventory",
     "CachedBeadSpecLookup",
@@ -189,7 +186,6 @@ __all__ = [
     "SheetMetalStandardSelection",
     "SheetMetalText",
     "SpecDataError",
-    "SpecPreview",
     "StandardInfo",
     "StoreRequirementReader",
     "SyncAction",
