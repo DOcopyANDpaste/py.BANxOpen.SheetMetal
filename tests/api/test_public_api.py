@@ -38,3 +38,14 @@ def test_every_nx_module_imports():
 
 def test_the_tool_facades_are_pure():
     assert sheetmetal.SheetMetalAssignmentSupport.__module__ == "banxopen.sheetmetal.core.tools.assignment_support"
+
+
+def test_a_ba_bead_stores_its_curves_as_a_tag_array_not_a_section():
+    """A Section built in code could not be re-evaluated after Edit with Rollback's rollback (NX 2606)."""
+    from banxopen.foundation import CustomAttributeKind
+
+    with fake_nxopen():
+        nx_beads = importlib.import_module("banxopen.sheetmetal.nx_beads")
+        spec = nx_beads.BEAD_SCHEMA.attribute(nx_beads.CURVES)
+        assert spec.kind is CustomAttributeKind.TAG_ARRAY and spec.mandatory_input
+        assert all(a.kind is not CustomAttributeKind.TAG for a in nx_beads.BEAD_SCHEMA.attributes)

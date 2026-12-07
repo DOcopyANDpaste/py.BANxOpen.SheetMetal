@@ -28,10 +28,9 @@ from banxopen.sheetmetal import (
     __version__,
 )
 from banxopen.sheetmetal.nx_adapters.bead_feature_class import (
-    bead_section,
+    bead_curves,
     internal_bead,
     is_bead_feature,
-    section_curves,
 )
 
 __all__ = [
@@ -164,13 +163,13 @@ class BeadTraceback:
         return None
 
     def _uses_curve(self, feature: NXOpen.Features.Feature, curve: NXOpen.NXObject) -> bool:
-        """Off the custom feature's own Section: an edit builder per bead would roll the model back while open."""
+        """Off the custom feature's stored curves: an edit builder per bead would roll the model back while open."""
         try:
-            section = bead_section(feature)
+            curves = bead_curves(feature)
         except NXOpen.NXException as ex:
-            _log.warning("Could not read the section of '%s': %s", feature_label(feature), nx_error_detail(ex))
+            _log.warning("Could not read the curves of '%s': %s", feature_label(feature), nx_error_detail(ex))
             return False
-        return any(c.Tag == curve.Tag for c in section_curves(section))
+        return any(c.Tag == curve.Tag for c in curves)
 
     def _stamped_pattern_original(self, instance: NXOpen.Features.Feature) -> NXOpen.Features.Feature | None:
         for feature in self._context.work_part.Features:
