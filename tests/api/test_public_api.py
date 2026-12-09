@@ -18,7 +18,16 @@ def test_every_exported_name_exists():
 def test_the_nx_api_lists_its_names_and_each_exists():
     with fake_nxopen():
         nx = importlib.import_module("banxopen.sheetmetal.nx")
-        assert set(nx.__all__) == {"NxSheetMetalPreferences", "SheetMetalServices", "read_body_profile"}
+        assert set(nx.__all__) == {
+            "CONFIG_LENGTH_UNIT",
+            "NxSheetMetalPreferences",
+            "SheetMetalServices",
+            "expression_in_inches",
+            "inch_unit",
+            "inches_to_part",
+            "part_to_inches",
+            "read_body_profile",
+        }
         assert all(hasattr(nx, name) for name in nx.__all__)
 
 

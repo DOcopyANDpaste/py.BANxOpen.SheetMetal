@@ -28,6 +28,7 @@ from banxopen.sheetmetal import (
     SheetMetalText,
     SyncSheetMetalPreferenceEffectRule,
 )
+from banxopen.sheetmetal.nx_adapters.units import expression_in_inches, part_to_inches
 
 _log = logging.getLogger(__name__)
 
@@ -90,7 +91,7 @@ class NxSheetMetalPreferences:
             preference = SheetMetalPartPreference(
                 name,
                 preferences.GetParameterEntryType() == _material_table_entry(),
-                float(thickness.Value),
+                expression_in_inches(self._context.work_part, thickness),
                 self.count_sheet_metal_bodies(),
                 self._table.find(name),
             )
@@ -148,8 +149,10 @@ class NxSheetMetalPreferences:
             return False  # not answerable: treated as not sheet metal, as the part material service does
 
     def body_thickness(self, body: NXOpen.Body) -> float | None:
+        """In inches, the configuration unit: NX reports it in the part's units."""
         try:
-            return float(self._context.work_part.Features.SheetmetalManager.GetBodyThickness(body))
+            part = self._context.work_part
+            return part_to_inches(part, float(part.Features.SheetmetalManager.GetBodyThickness(body)))
         except NXOpen.NXException as ex:
             _log.warning("GetBodyThickness failed for '%s': %s", body.Name, nx_error_detail(ex))
             return None

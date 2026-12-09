@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Final
 
 import NXOpen
 
@@ -42,14 +43,25 @@ from banxopen.sheetmetal import (
 )
 from banxopen.sheetmetal.core.requirements.requirements import RebuiltSpecs
 from banxopen.sheetmetal.nx_adapters.preferences import NxSheetMetalPreferences
+from banxopen.sheetmetal.nx_adapters.units import inch_unit
 
 _log = logging.getLogger(__name__)
 
-_BRIDGE = (
-    (SheetMetalRequirementNames.GRADE_EXPRESSION, SheetMetalRequirementNames.GRADE_EXPRESSION_FORMULA),
-    (SheetMetalRequirementNames.PAIR_EXPRESSION, SheetMetalRequirementNames.PAIR_EXPRESSION_FORMULA),
+_STRING: Final = "String"
+_INCH: Final = "Inch"
+
+_BRIDGE: Final = (
+    (
+        SheetMetalRequirementNames.THICKNESS_INCH_EXPRESSION,
+        SheetMetalRequirementNames.THICKNESS_INCH_EXPRESSION_FORMULA,
+        _INCH,
+    ),
+    (SheetMetalRequirementNames.GRADE_EXPRESSION, SheetMetalRequirementNames.GRADE_EXPRESSION_FORMULA, _STRING),
+    (SheetMetalRequirementNames.PAIR_EXPRESSION, SheetMetalRequirementNames.PAIR_EXPRESSION_FORMULA, _STRING),
 )
-"""Grade first: the pair expression refers to it."""
+"""Name, formula and kind: a string expression, or a number in inches. The pair expression comes last: it refers to the
+other two. A part written before the inch expression existed gets it, and its pair formula repointed, on its next sync
+(`_bridge_is_current` compares the formulas)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,7 +187,7 @@ class SheetMetalRequirementService:
     def _bridge_is_current(self) -> bool:
         return all(
             (e := find_expression(self._context.work_part, name)) is not None and e.RightHandSide == formula
-            for name, formula in _BRIDGE
+            for name, formula, _ in _BRIDGE
         )
 
     def _ensure_bridge_expressions(self) -> OperationResult[None]:
@@ -183,11 +195,13 @@ class SheetMetalRequirementService:
         expression reads a part attribute outside NX's update graph, so nothing marks it out of date and the PAIR check
         reports Unknown. Editing the formula (even to itself) and updating makes NX evaluate it now."""
         part = self._context.work_part
-        for name, formula in _BRIDGE:
+        for name, formula, kind in _BRIDGE:
             try:
                 expression = find_expression(part, name)
-                if expression is None:
-                    part.Expressions.CreateExpression("String", f"{name}={formula}")
+                if expression is None and kind == _INCH:
+                    part.Expressions.CreateWithUnits(f"{name}={formula}", inch_unit(part))
+                elif expression is None:
+                    part.Expressions.CreateExpression(_STRING, f"{name}={formula}")
                 else:
                     part.Expressions.Edit(expression, formula)
             except NXOpen.NXException as ex:

@@ -55,7 +55,12 @@ class SheetMetalRequirementNames:
     """Names the NX side of a sheet metal requirement relies on."""
 
     THICKNESS_EXPRESSION: Final = "Sheet_Metal_Material_Thickness"
-    """Created by NX with the preferences' material assignment; the sheet thickness in inches."""
+    """Created by NX with the preferences' material assignment; the sheet thickness in the part's units (mm in a metric
+    part)."""
+    THICKNESS_INCH_EXPRESSION: Final = "BA_SM_Thickness_In"
+    """The sheet thickness in inches, the unit the pair keys are written in: a number expression with the Inch unit
+    whose formula is `THICKNESS_EXPRESSION`, so NX converts it in a metric part."""
+    THICKNESS_INCH_EXPRESSION_FORMULA: Final = THICKNESS_EXPRESSION
     GRADE_ATTRIBUTE: Final = "SheetMetal_Material"
     """The part attribute NX writes when the preferences select a row (the grade column is an attribute column)."""
     GRADE_EXPRESSION: Final = "BA_SM_Grade"
@@ -63,7 +68,9 @@ class SheetMetalRequirementNames:
     GRADE_EXPRESSION_FORMULA: Final = f'ug_askPartAttrValue("{GRADE_ATTRIBUTE}")'
     PAIR_EXPRESSION: Final = "BA_SM_MatThk"
     """Grade and thickness as one value, "2024-O@0.0400", so one check judges the pair."""
-    PAIR_EXPRESSION_FORMULA: Final = f'{GRADE_EXPRESSION} + "{PAIR_SEPARATOR}" + format("%.4f", {THICKNESS_EXPRESSION})'
+    PAIR_EXPRESSION_FORMULA: Final = (
+        f'{GRADE_EXPRESSION} + "{PAIR_SEPARATOR}" + format("%.4f", {THICKNESS_INCH_EXPRESSION})'
+    )
     PAIR_ASPECT: Final = "PAIR"
     LEGACY_GRADE_ASPECT: Final = "GRADE"
     """Only read: a part written before PAIR is carried over, and its next refresh replaces it."""

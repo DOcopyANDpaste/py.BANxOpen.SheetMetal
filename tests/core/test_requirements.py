@@ -86,9 +86,11 @@ def test_a_requirement_is_held_as_one_error_check_on_its_material_thickness_pair
 
 
 def test_the_pair_expression_writes_the_thickness_as_the_pair_keys_do():
+    """In inches whatever the part's units: through the Inch bridge expression, which NX converts in a metric part."""
     assert SheetMetalRequirementNames.PAIR_EXPRESSION_FORMULA == (
-        'BA_SM_Grade + "@" + format("%.4f", Sheet_Metal_Material_Thickness)'
+        'BA_SM_Grade + "@" + format("%.4f", BA_SM_Thickness_In)'
     )
+    assert SheetMetalRequirementNames.THICKNESS_INCH_EXPRESSION_FORMULA == "Sheet_Metal_Material_Thickness"
     assert MaterialThicknessPair("2024-O", 0.0598).key == "2024-O@0.0598"
 
 

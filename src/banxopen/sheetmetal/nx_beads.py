@@ -24,6 +24,7 @@ from banxopen.sheetmetal.nx_adapters.bead_feature_class import (
     is_bead_feature,
     section_curves,
 )
+from banxopen.sheetmetal.nx_adapters.units import expression_in_inches
 from banxopen.sheetmetal.nx_adapters.beads import (
     BeadAttributes,
     BeadTraceback,
@@ -48,6 +49,7 @@ __all__ = [
     "Traceback",
     "bead_curves",
     "bead_section",
+    "expression_in_inches",
     "feature_label",
     "internal_bead",
     "is_bead_feature",

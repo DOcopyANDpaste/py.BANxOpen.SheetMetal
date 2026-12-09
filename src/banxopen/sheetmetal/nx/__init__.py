@@ -15,5 +15,21 @@ from __future__ import annotations
 
 from banxopen.sheetmetal.nx_adapters.preferences import NxSheetMetalPreferences, read_body_profile
 from banxopen.sheetmetal.nx_adapters.services import SheetMetalServices
+from banxopen.sheetmetal.nx_adapters.units import (
+    CONFIG_LENGTH_UNIT,
+    expression_in_inches,
+    inch_unit,
+    inches_to_part,
+    part_to_inches,
+)
 
-__all__ = ["NxSheetMetalPreferences", "SheetMetalServices", "read_body_profile"]
+__all__ = [
+    "CONFIG_LENGTH_UNIT",
+    "NxSheetMetalPreferences",
+    "SheetMetalServices",
+    "expression_in_inches",
+    "inch_unit",
+    "inches_to_part",
+    "part_to_inches",
+    "read_body_profile",
+]
