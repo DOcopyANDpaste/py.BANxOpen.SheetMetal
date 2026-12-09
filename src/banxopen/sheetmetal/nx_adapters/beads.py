@@ -163,7 +163,7 @@ class BeadTraceback:
         return None
 
     def _uses_curve(self, feature: NXOpen.Features.Feature, curve: NXOpen.NXObject) -> bool:
-        """Off the custom feature's stored curves: an edit builder per bead would roll the model back while open."""
+        """Off the custom feature's stored Section: an edit builder per bead would roll the model back while open."""
         try:
             curves = bead_curves(feature)
         except NXOpen.NXException as ex:
