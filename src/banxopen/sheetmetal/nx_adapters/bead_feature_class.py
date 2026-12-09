@@ -24,7 +24,7 @@ BEAD_CF_CLASS: Final = "BANxOpen.CustomFeature.Bead"
 INTERNAL_BEAD_NAME: Final = "BANxOpenBead"
 """The construction Bead's feature name: how the custom feature finds it again."""
 
-CURVES: Final = "curves"
+SECTION: Final = "section"
 HEIGHT: Final = "height"
 RADIUS: Final = "radius"
 DIE_RADIUS: Final = "die_radius"
@@ -33,17 +33,18 @@ FLIPPED: Final = "flipped"
 BEAD_SCHEMA: Final = CustomFeatureSchema(
     BEAD_CF_CLASS,
     (
-        CustomAttributeSpec.tag_array(CURVES),
+        CustomAttributeSpec.tag(SECTION),
         CustomAttributeSpec.expression(HEIGHT),
         CustomAttributeSpec.expression(RADIUS),
         CustomAttributeSpec.expression(DIE_RADIUS),
         CustomAttributeSpec.logical(FLIPPED),
     ),
 )
-"""What the update callbacks need. The input curves are stored as such (a tag array), as Siemens' TelescopeMirror
-stores its inputs, not as a Section: a Section built in code and stored on the feature cannot be re-evaluated once NX
-has rolled the model back ("Missing section string", NX 2606), which broke Edit with Rollback. The update code builds
-the native Bead's own Section from the curves each time. The expressions' formulas name the SPEC's shared
+"""What the update callbacks need. The input is the Section the dialog's curve block filled, in a tag attribute with
+MandatoryInput, as Siemens' CompositeCurve (Python) and PatternCurve (C++) samples store theirs: NX keeps that Section
+across Edit with Rollback, and the dialog hands the same Section back to the curve block to edit in place. A tag array
+of the curves themselves read back as nulls in Edit with Rollback (NX 2606). The update code builds the native Bead's
+own Section from the stored Section's curves each time. The expressions' formulas name the SPEC's shared
 `Bead_<SPEC>_*` expressions. The SPEC itself is the feature's user-attribute stamp (`BeadAttributes`)."""
 
 
@@ -66,10 +67,22 @@ def internal_bead(feature: NXOpen.Features.CustomFeature) -> NXOpen.Features.Fea
     return find_construction_feature(feature, INTERNAL_BEAD_NAME)
 
 
+def bead_section(feature: NXOpen.Features.CustomFeature) -> NXOpen.Section | None:
+    """The BA Bead's input Section (the one the dialog's curve block filled), None when the attribute holds none.
+    Raises NXException when the feature's data cannot be read."""
+    value = feature.FeatureData.CustomTagAttributeByName(SECTION).Value
+    return value if isinstance(value, NXOpen.Section) else None
+
+
 def bead_curves(feature: NXOpen.Features.CustomFeature) -> list[NXOpen.NXObject]:
-    """The curves the BA Bead is built on, read straight off its data: nothing to evaluate, so this also works while
-    NX has the model rolled back (Edit with Rollback). Raises NXException when the feature's data cannot be read."""
-    return list(feature.FeatureData.CustomTagArrayAttributeByName(CURVES).GetValues())
+    """The curves the BA Bead is built on: its Section's output entities (`section_curves`), as the CompositeCurve
+    sample evaluates its stored Section. Empty when it stores no Section or the Section gives no curves. Raises
+    NXException when the feature's data cannot be read."""
+    section = bead_section(feature)
+    if section is None:
+        _log.warning("BA Bead '%s' stores no Section.", feature.JournalIdentifier)
+        return []
+    return section_curves(section)
 
 
 def section_curves(section: NXOpen.Section) -> list[NXOpen.NXObject]:

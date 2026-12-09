@@ -12,9 +12,9 @@ The BA Bead: every bead is an NX custom feature that owns one native sheet metal
 
 ### Added
 - `banxopen.sheetmetal.nx_beads`: what a BA Bead is, for any tool or custom feature core library. Light on purpose (no services or configuration), so a core library can import it in the interpreter NX starts for it.
-  - Identity: `BEAD_CF_CLASS` (the class for `CustomFeatureConfiguration.xml`), `BEAD_SCHEMA` and its attributes `CURVES`, `HEIGHT`, `RADIUS`, `DIE_RADIUS`, `FLIPPED`, and `INTERNAL_BEAD_NAME`.
-  - A BA Bead stores its input curves (`CURVES`, a tag array), not a Section, as Siemens' TelescopeMirror does. A Section built in code cannot be re-evaluated once NX rolls the model back (`Missing section string`), which broke Edit with Rollback.
-  - `is_bead_feature`, `internal_bead`, `bead_curves`, `section_curves`, `BeadAttributes`, `BeadTraceback`, `Traceback`, `NxBeadInventory`, `read_bead_geometry`, `feature_label`.
+  - Identity: `BEAD_CF_CLASS` (the class for `CustomFeatureConfiguration.xml`), `BEAD_SCHEMA` and its attributes `SECTION`, `HEIGHT`, `RADIUS`, `DIE_RADIUS`, `FLIPPED`, and `INTERNAL_BEAD_NAME`.
+  - A BA Bead stores its input as the Section the Bead dialog's curve block filled (`SECTION`, a tag attribute with MandatoryInput), as Siemens' CompositeCurve (Python) and PatternCurve (C++) samples do. Edit with Rollback hands that same Section back to the curve block. An earlier development build stored the curves in a tag array, which read back as nulls in Edit with Rollback (NX 2606); BA Beads made by it must be recreated.
+  - `is_bead_feature`, `internal_bead`, `bead_section`, `bead_curves` (the stored Section's curves), `section_curves`, `BeadAttributes`, `BeadTraceback`, `Traceback`, `NxBeadInventory`, `read_bead_geometry`, `feature_label`.
 - `banxopen.sheetmetal.nx` exports `read_body_profile` and `NxSheetMetalPreferences`.
 - `format_short` and `is_spec_data_failure` (`banxopen.sheetmetal`). The BA Bead core library imported `format_short` from here although it was never exported.
 

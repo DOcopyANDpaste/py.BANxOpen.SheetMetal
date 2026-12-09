@@ -40,12 +40,13 @@ def test_the_tool_facades_are_pure():
     assert sheetmetal.SheetMetalAssignmentSupport.__module__ == "banxopen.sheetmetal.core.tools.assignment_support"
 
 
-def test_a_ba_bead_stores_its_curves_as_a_tag_array_not_a_section():
-    """A Section built in code could not be re-evaluated after Edit with Rollback's rollback (NX 2606)."""
+def test_a_ba_bead_stores_its_input_section_as_a_mandatory_tag():
+    """As Siemens' CompositeCurve and PatternCurve samples: the curve block's Section, in a tag attribute with
+    MandatoryInput. A tag array of the curves read back as nulls in Edit with Rollback (NX 2606)."""
     from banxopen.foundation import CustomAttributeKind
 
     with fake_nxopen():
         nx_beads = importlib.import_module("banxopen.sheetmetal.nx_beads")
-        spec = nx_beads.BEAD_SCHEMA.attribute(nx_beads.CURVES)
-        assert spec.kind is CustomAttributeKind.TAG_ARRAY and spec.mandatory_input
-        assert all(a.kind is not CustomAttributeKind.TAG for a in nx_beads.BEAD_SCHEMA.attributes)
+        spec = nx_beads.BEAD_SCHEMA.attribute(nx_beads.SECTION)
+        assert spec.kind is CustomAttributeKind.TAG and spec.mandatory_input
+        assert all(a.kind is not CustomAttributeKind.TAG_ARRAY for a in nx_beads.BEAD_SCHEMA.attributes)
