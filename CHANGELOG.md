@@ -10,7 +10,11 @@ The BA Bead: every bead is an NX custom feature that owns one native sheet metal
 - **Breaking:** a bead is a BA Bead custom feature. Plain native Bead features are no longer recognised by the bead inventory, the traceback, the requirements or the material checks; a bead's body and geometry are read off the native Bead it owns. Native beads made by the C# tool were never deployed.
 - **Depends on** `banxopen-foundation>=1.1,<2` (its custom feature schema).
 
+### Fixed
+- **Metric parts.** NX reports lengths in the part's units, but every SPEC, material table row and requirement is in inches, so a metric part's 0.508 mm sheet was compared as 0.508 in. Lengths are now converted where they leave NX, with NX's own unit conversion: the body and preference thicknesses (`NxSheetMetalPreferences`, the bead inventory) and a bead's Height / Radius / DieRadius (`read_bead_geometry`) are in inches whatever the part's units. The bead requirement's pair check reads a new bridge expression, `BA_SM_Thickness_In` (Inch unit, formula `Sheet_Metal_Material_Thickness`), so it compares inches in a metric part too. A part written before gets it on its next requirement sync.
+
 ### Added
+- `banxopen.sheetmetal.nx`: `CONFIG_LENGTH_UNIT` ("Inch"), `inch_unit`, `part_to_inches`, `inches_to_part`, `expression_in_inches`: lengths at the NX boundary, for a tool that writes or reads them itself. `expression_in_inches` is also in `nx_beads`, for a core library.
 - `banxopen.sheetmetal.nx_beads`: what a BA Bead is, for any tool or custom feature core library. Light on purpose (no services or configuration), so a core library can import it in the interpreter NX starts for it.
   - Identity: `BEAD_CF_CLASS` (the class for `CustomFeatureConfiguration.xml`), `BEAD_SCHEMA` and its attributes `SECTION`, `HEIGHT`, `RADIUS`, `DIE_RADIUS`, `FLIPPED`, and `INTERNAL_BEAD_NAME`.
   - A BA Bead stores its input as the Section the Bead dialog's curve block filled (`SECTION`, a tag attribute with MandatoryInput), as Siemens' CompositeCurve (Python) and PatternCurve (C++) samples do. Edit with Rollback hands that same Section back to the curve block. An earlier development build stored the curves in a tag array, which read back as nulls in Edit with Rollback (NX 2606); BA Beads made by it must be recreated.

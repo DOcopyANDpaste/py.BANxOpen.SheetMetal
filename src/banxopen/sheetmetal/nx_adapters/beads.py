@@ -32,6 +32,7 @@ from banxopen.sheetmetal.nx_adapters.bead_feature_class import (
     internal_bead,
     is_bead_feature,
 )
+from banxopen.sheetmetal.nx_adapters.units import expression_in_inches, part_to_inches
 
 __all__ = [
     "BeadAttributes",
@@ -192,9 +193,9 @@ class BeadTraceback:
 def read_bead_geometry(
     context: NxSessionContext, feature: NXOpen.Features.Feature, thickness: float
 ) -> BeadGeometry | None:
-    """Reads back what the feature service writes (Height, Radius, DieRadius), in the units it writes them, off the
-    native Bead the custom feature owns, so a bead the tool built round-trips to its SPEC. None when the bead cannot be
-    opened: "cannot be identified"."""
+    """Reads back what the feature service writes (Height, Radius, DieRadius), in inches as the SPEC states them
+    whatever the part's units, off the native Bead the custom feature owns, so a bead the tool built round-trips to its
+    SPEC. `thickness` is in inches too. None when the bead cannot be opened: "cannot be identified"."""
     manager = context.work_part.Features.SheetmetalManager
     try:
         bead = internal_bead(feature)
@@ -206,7 +207,13 @@ def read_bead_geometry(
         _log.warning("Could not open bead '%s' to read its geometry: %s", feature_label(feature), nx_error_detail(ex))
         return None
     try:
-        return BeadGeometry(thickness, builder.Height.Value, builder.Radius.Value, builder.DieRadius.Value)
+        part = context.work_part
+        return BeadGeometry(
+            thickness,
+            expression_in_inches(part, builder.Height),
+            expression_in_inches(part, builder.Radius),
+            expression_in_inches(part, builder.DieRadius),
+        )
     except NXOpen.NXException as ex:
         _log.warning("Could not read the parameters of bead '%s': %s", feature_label(feature), nx_error_detail(ex))
         return None
@@ -253,8 +260,10 @@ class NxBeadInventory:
         return BodyFeatureInventory(tuple(stamps), tuple(unstamped))
 
     def _thickness_of(self, body: NXOpen.Body) -> float | None:
+        """In inches: NX reports it in the part's units."""
         try:
-            return self._context.work_part.Features.SheetmetalManager.GetBodyThickness(body)
+            part = self._context.work_part
+            return part_to_inches(part, float(part.Features.SheetmetalManager.GetBodyThickness(body)))
         except NXOpen.NXException as ex:
             _log.warning("Could not read the thickness of '%s': %s", body.Name, nx_error_detail(ex))
             return None
