@@ -303,11 +303,9 @@ class SheetMetalText:
     def config_unavailable(self, detail: str) -> str:
         return f"Sheet metal configuration could not be loaded: {detail}"
 
-    def config_directory_not_found(self, settings_file: str, attempted: Iterable[str]) -> str:
-        return (
-            f"Could not locate the sheet metal root directory (no {settings_file} under UGII_USER_DIR, UGII_GROUP_DIR "
-            f"or UGII_SITE_DIR). Tried: {'; '.join(attempted)}."
-        )
+    def sheetmetal_folder_expected(self, settings_file: str) -> str:
+        """Completes Foundation's "<variable> is set to <value>, which is not ..."."""
+        return f"a sheet metal folder holding {settings_file}"
 
     def material_table_not_set(self, settings_path: str) -> str:
         return (

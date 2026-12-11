@@ -43,7 +43,7 @@ Every decision sits behind these calls, so a rule change needs no tool change.
 
 ## Configuration
 
-The sheet metal root is `SHEETMETAL` under `UGII_USER_DIR`, then `UGII_GROUP_DIR`, then `UGII_SITE_DIR`. Each Standard's bead workbooks live beside the standards file:
+The sheet metal root is the folder `NX_ENV_SHEETMETAL` holds, set for the NX session (the variable name comes from Foundation's `standards.json`). It must hold `BA_NXOPEN_settings\sheetmetal-settings.json`; there is no fallback. Each Standard's bead workbooks live beside the standards file:
 
 ```text
 SHEETMETAL/

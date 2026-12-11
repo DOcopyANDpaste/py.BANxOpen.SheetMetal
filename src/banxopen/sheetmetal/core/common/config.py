@@ -1,11 +1,12 @@
 """Where the sheet metal configuration lives, the tool-wide settings, and the Sheet Metal Preferences check.
 
-    %UGII_USER_DIR% | %UGII_GROUP_DIR% | %UGII_SITE_DIR%
-      SHEETMETAL\\                        sheet metal root: NX's material standards file lives here
-        BA_NXOPEN_settings\\
-          sheetmetal-settings.json       names the standards file (file name only)
-          bead-settings.json
-    %TEMP%\\BANxOpen.SheetMetal\\cache\\    generated, so kept out of the shared UGII directories
+    %NX_ENV_SHEETMETAL%                  sheet metal root: NX's material standards file lives here
+      BA_NXOPEN_settings\\
+        sheetmetal-settings.json         names the standards file (file name only)
+        bead-settings.json
+    %TEMP%\\BANxOpen.SheetMetal\\cache\\    generated, so kept out of the shared standards folder
+
+NX_ENV_SHEETMETAL is the SHEETMETAL module's variable in Foundation's standards.json, set for the NX session.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, ClassVar, Final
 
+from banxopen.foundation import StandardsFolderError, find_standards_folder
 from banxopen.sheetmetal.core.errors import SpecDataError
 from banxopen.sheetmetal.model.table import (
     SheetMetalPartPreference,
@@ -65,13 +67,14 @@ class SheetMetalConfigLocator:
     """Finds the sheet metal root and everything read from it. Resolved rather than passed in, because more than one
     entry point reads it: two tools hardcoding their own path is how they end up reading two copies.
 
-    The root is SHEETMETAL under UGII_USER_DIR, then UGII_GROUP_DIR, then UGII_SITE_DIR (NX's own precedence). A
-    SHEETMETAL folder only counts if it holds BA_NXOPEN_settings/sheetmetal-settings.json.
+    The root is the folder the SHEETMETAL standards variable holds (`NX_ENV_SHEETMETAL` as deployed; Foundation's
+    `find_standards_folder`). It only counts if it holds BA_NXOPEN_settings/sheetmetal-settings.json; there is no
+    fallback.
     """
 
-    ROOT_FOLDER_NAME: Final = "SHEETMETAL"
+    STANDARDS_MODULE: Final = "SHEETMETAL"
+    """The module name in Foundation's standards.json."""
     SETTINGS_FOLDER_NAME: Final = "BA_NXOPEN_settings"
-    SEARCH_VARIABLES: Final = ("UGII_USER_DIR", "UGII_GROUP_DIR", "UGII_SITE_DIR")
     _SETTINGS_FILE_NAME: Final = "sheetmetal-settings.json"
     _APPLICATION_FOLDER_NAME: Final = "BANxOpen.SheetMetal"
 
@@ -82,7 +85,7 @@ class SheetMetalConfigLocator:
 
     @property
     def root_directory(self) -> Path:
-        """Raises FileNotFoundError naming everywhere it looked."""
+        """Raises FileNotFoundError naming the variable when it is not set or holds no sheet metal settings."""
         if self._root is None:
             self._root = self._locate()
         return self._root
@@ -122,18 +125,15 @@ class SheetMetalConfigLocator:
         return cache
 
     def _locate(self) -> Path:
-        attempted: list[str] = []
-        for variable in self.SEARCH_VARIABLES:
-            directory = os.environ.get(variable)
-            if directory is None or not directory.strip():
-                attempted.append(f"{variable} (not set)")
-                continue
-            candidate = Path(directory) / self.ROOT_FOLDER_NAME
-            attempted.append(str(candidate))
-            if (candidate / self.SETTINGS_FOLDER_NAME / self._SETTINGS_FILE_NAME).is_file():
-                return candidate
-        settings_file = str(Path(self.ROOT_FOLDER_NAME) / self.SETTINGS_FOLDER_NAME / self._SETTINGS_FILE_NAME)
-        raise FileNotFoundError(self._text.config_directory_not_found(settings_file, attempted))
+        settings_file = str(Path(self.SETTINGS_FOLDER_NAME) / self._SETTINGS_FILE_NAME)
+        try:
+            return find_standards_folder(
+                self.STANDARDS_MODULE,
+                lambda folder: (folder / settings_file).is_file(),
+                self._text.sheetmetal_folder_expected(settings_file),
+            )
+        except StandardsFolderError as ex:
+            raise FileNotFoundError(str(ex)) from ex
 
 
 PREFERENCE_THICKNESS_TOLERANCE: Final = TOLERANCE_INCHES

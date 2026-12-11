@@ -49,73 +49,56 @@ TABLE = aluminum_table()
 
 
 @pytest.fixture
-def ugii(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    for name in ("user", "group", "site"):
-        (tmp_path / name).mkdir()
-    monkeypatch.setenv("UGII_USER_DIR", str(tmp_path / "user"))
-    monkeypatch.setenv("UGII_GROUP_DIR", str(tmp_path / "group"))
-    monkeypatch.setenv("UGII_SITE_DIR", str(tmp_path / "site"))
-    return tmp_path
+def standards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """NX_ENV_SHEETMETAL set to tmp_path/Standards/SHEETMETAL, which does not exist yet."""
+    folder = tmp_path / "Standards" / "SHEETMETAL"
+    monkeypatch.setenv("NX_ENV_SHEETMETAL", str(folder))
+    return folder
 
 
-def root_in(ugii_dir: Path, settings_json: str = "{}") -> Path:
-    settings = ugii_dir / "SHEETMETAL" / "BA_NXOPEN_settings"
+def with_settings(root: Path, settings_json: str = "{}") -> Path:
+    settings = root / "BA_NXOPEN_settings"
     settings.mkdir(parents=True)
     (settings / "sheetmetal-settings.json").write_text(settings_json, encoding="utf-8")
-    return ugii_dir / "SHEETMETAL"
+    return root
 
 
-def test_user_wins_over_group_and_site(ugii: Path):
-    user = root_in(ugii / "user")
-    root_in(ugii / "group")
-    root_in(ugii / "site")
-    assert SheetMetalConfigLocator().root_directory == user
+def test_the_root_is_the_folder_nx_env_sheetmetal_holds(standards: Path):
+    root = with_settings(standards)
+    assert SheetMetalConfigLocator().root_directory == root
 
 
-def test_group_wins_over_site(ugii: Path):
-    group = root_in(ugii / "group")
-    root_in(ugii / "site")
-    assert SheetMetalConfigLocator().root_directory == group
+def test_a_folder_without_the_settings_file_is_an_error_naming_the_variable(standards: Path):
+    standards.mkdir(parents=True)
+    with pytest.raises(FileNotFoundError) as error:
+        _ = SheetMetalConfigLocator().root_directory
+    message = str(error.value)
+    assert f"NX_ENV_SHEETMETAL is set to {standards}" in message
+    assert "sheetmetal-settings.json" in message
 
 
-def test_ignores_a_sheetmetal_folder_without_the_settings_file(ugii: Path):
-    (ugii / "user" / "SHEETMETAL").mkdir()
-    site = root_in(ugii / "site")
-    assert SheetMetalConfigLocator().root_directory == site
+def test_an_unset_variable_is_an_error_naming_it(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("NX_ENV_SHEETMETAL", raising=False)
+    with pytest.raises(FileNotFoundError, match="NX_ENV_SHEETMETAL is not set"):
+        _ = SheetMetalConfigLocator().root_directory
 
 
-def test_skips_unset_variables(ugii: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("UGII_USER_DIR")
-    site = root_in(ugii / "site")
-    assert SheetMetalConfigLocator().root_directory == site
-
-
-def test_a_given_root_wins_over_anything_found_by_searching(ugii: Path):
-    root_in(ugii / "user")
-    configured = ugii / "shared" / "SHEETMETAL"
+def test_a_given_root_wins_over_the_variable(standards: Path, tmp_path: Path):
+    with_settings(standards)
+    configured = tmp_path / "shared" / "SHEETMETAL"
     assert SheetMetalConfigLocator(configured).root_directory == configured
 
 
-def test_the_material_table_is_in_the_root_not_the_settings_folder(ugii: Path):
-    root = root_in(ugii / "site", '{ "materialTable": "sheet_metal_material_table.xml" }')
+def test_the_material_table_is_in_the_root_not_the_settings_folder(standards: Path):
+    root = with_settings(standards, '{ "materialTable": "sheet_metal_material_table.xml" }')
     (root / "sheet_metal_material_table.xml").write_text("", encoding="utf-8")
     assert SheetMetalConfigLocator().material_table_path == root / "sheet_metal_material_table.xml"
 
 
-def test_an_unset_or_missing_material_table_is_reported(ugii: Path):
-    root_in(ugii / "site")
+def test_an_unset_or_missing_material_table_is_reported(standards: Path):
+    with_settings(standards)
     with pytest.raises(FileNotFoundError, match="materialTable is not set"):
         _ = SheetMetalConfigLocator().material_table_path
-
-
-def test_reports_everywhere_it_looked_when_nothing_is_found(ugii: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("UGII_GROUP_DIR")
-    with pytest.raises(FileNotFoundError) as error:
-        _ = SheetMetalConfigLocator().root_directory
-    message = str(error.value)
-    assert str(ugii / "user" / "SHEETMETAL") in message
-    assert "UGII_GROUP_DIR" in message
-    assert str(ugii / "site" / "SHEETMETAL") in message
 
 
 def test_the_cache_directory_is_created_under_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
