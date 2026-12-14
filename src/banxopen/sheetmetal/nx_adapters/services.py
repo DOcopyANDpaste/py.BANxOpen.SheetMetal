@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from banxopen.foundation import BodyId, OperationResult
-from banxopen.foundation.nx import NxSessionContext, UndoScope, create_requirement_store
+from banxopen.foundation.nx import NxSessionContext, UndoScope, create_requirement_store, nx_environment_variable
 from banxopen.materials import (
     FeatureMaterialConstraintProvider,
     MaterialValidationRule,
@@ -108,11 +108,13 @@ class SheetMetalServices:
     def create(
         context: NxSessionContext, text: SheetMetalText | None = None, root_directory: str | Path | None = None
     ) -> OperationResult[SheetMetalServices]:
-        """A failure carries a user-facing message when the config or the standards file cannot be found or is
+        """`root_directory` defaults to the SHEETMETAL standards folder, `%STANDARDS_DIR%\\SHEETMETAL` as deployed, the
+        variable read from the NX session's environment. A failure carries a user-facing message when the config or
+        the standards file cannot be found or is
         invalid. Show it and stop, rather than start with partial rules: a tool that silently stopped enforcing SPEC
         restrictions would assign forbidden materials to beaded parts."""
         text = text or SheetMetalText.DEFAULT
-        locator = SheetMetalConfigLocator(root_directory, text)
+        locator = SheetMetalConfigLocator(root_directory, text, nx_environment_variable)
         try:
             table = SheetMetalMaterialTable.load(locator.material_table_path, text)
             source = FileSystemBeadSpecSource(table, BeadSpecWorkbookParser(text), text)

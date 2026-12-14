@@ -49,11 +49,13 @@ TABLE = aluminum_table()
 
 
 @pytest.fixture
-def standards(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """NX_ENV_SHEETMETAL set to tmp_path/Standards/SHEETMETAL, which does not exist yet."""
-    folder = tmp_path / "Standards" / "SHEETMETAL"
-    monkeypatch.setenv("NX_ENV_SHEETMETAL", str(folder))
-    return folder
+def standards(tmp_path: Path) -> Path:
+    """tmp_path/Standards/SHEETMETAL, not created yet; `locator()` reads STANDARDS_DIR as tmp_path/Standards."""
+    return tmp_path / "Standards" / "SHEETMETAL"
+
+
+def locator(standards: Path) -> SheetMetalConfigLocator:
+    return SheetMetalConfigLocator(read_variable={"STANDARDS_DIR": str(standards.parent)}.get)
 
 
 def with_settings(root: Path, settings_json: str = "{}") -> Path:
@@ -63,42 +65,48 @@ def with_settings(root: Path, settings_json: str = "{}") -> Path:
     return root
 
 
-def test_the_root_is_the_folder_nx_env_sheetmetal_holds(standards: Path):
+def test_the_root_is_the_sheetmetal_folder_under_standards_dir(standards: Path):
     root = with_settings(standards)
-    assert SheetMetalConfigLocator().root_directory == root
+    assert locator(standards).root_directory == root
 
 
-def test_a_folder_without_the_settings_file_is_an_error_naming_the_variable(standards: Path):
+def test_a_folder_without_the_settings_file_is_an_error_naming_variable_and_folder(standards: Path):
     standards.mkdir(parents=True)
     with pytest.raises(FileNotFoundError) as error:
-        _ = SheetMetalConfigLocator().root_directory
+        _ = locator(standards).root_directory
     message = str(error.value)
-    assert f"NX_ENV_SHEETMETAL is set to {standards}" in message
+    assert f"STANDARDS_DIR is set to {standards.parent}, but {standards} is not" in message
     assert "sheetmetal-settings.json" in message
 
 
-def test_an_unset_variable_is_an_error_naming_it(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("NX_ENV_SHEETMETAL", raising=False)
-    with pytest.raises(FileNotFoundError, match="NX_ENV_SHEETMETAL is not set"):
-        _ = SheetMetalConfigLocator().root_directory
+def test_an_unset_variable_is_an_error_naming_it():
+    with pytest.raises(FileNotFoundError, match="STANDARDS_DIR is not set"):
+        _ = SheetMetalConfigLocator(read_variable={}.get).root_directory
+
+
+def test_neither_a_root_nor_a_reader_is_a_wiring_error():
+    with pytest.raises(ValueError, match="root_directory or a read_variable"):
+        SheetMetalConfigLocator()
 
 
 def test_a_given_root_wins_over_the_variable(standards: Path, tmp_path: Path):
     with_settings(standards)
     configured = tmp_path / "shared" / "SHEETMETAL"
-    assert SheetMetalConfigLocator(configured).root_directory == configured
+    assert SheetMetalConfigLocator(configured, read_variable={"STANDARDS_DIR": "X:\\unused"}.get).root_directory == (
+        configured
+    )
 
 
 def test_the_material_table_is_in_the_root_not_the_settings_folder(standards: Path):
     root = with_settings(standards, '{ "materialTable": "sheet_metal_material_table.xml" }')
     (root / "sheet_metal_material_table.xml").write_text("", encoding="utf-8")
-    assert SheetMetalConfigLocator().material_table_path == root / "sheet_metal_material_table.xml"
+    assert locator(standards).material_table_path == root / "sheet_metal_material_table.xml"
 
 
 def test_an_unset_or_missing_material_table_is_reported(standards: Path):
     with_settings(standards)
     with pytest.raises(FileNotFoundError, match="materialTable is not set"):
-        _ = SheetMetalConfigLocator().material_table_path
+        _ = locator(standards).material_table_path
 
 
 def test_the_cache_directory_is_created_under_temp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -1,12 +1,12 @@
 """Where the sheet metal configuration lives, the tool-wide settings, and the Sheet Metal Preferences check.
 
-    %NX_ENV_SHEETMETAL%                  sheet metal root: NX's material standards file lives here
+    %STANDARDS_DIR%\\SHEETMETAL\\        sheet metal root: NX's material standards file lives here
       BA_NXOPEN_settings\\
         sheetmetal-settings.json         names the standards file (file name only)
         bead-settings.json
     %TEMP%\\BANxOpen.SheetMetal\\cache\\    generated, so kept out of the shared standards folder
 
-NX_ENV_SHEETMETAL is the SHEETMETAL module's variable in Foundation's standards.json, set for the NX session.
+STANDARDS_DIR (set for the NX session) and the SHEETMETAL folder name are as Foundation's standards.json names them.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, ClassVar, Final
 
-from banxopen.foundation import StandardsFolderError, find_standards_folder
+from banxopen.foundation import StandardsFolderError, VariableReader, find_standards_folder
 from banxopen.sheetmetal.core.errors import SpecDataError
 from banxopen.sheetmetal.model.table import (
     SheetMetalPartPreference,
@@ -67,9 +67,9 @@ class SheetMetalConfigLocator:
     """Finds the sheet metal root and everything read from it. Resolved rather than passed in, because more than one
     entry point reads it: two tools hardcoding their own path is how they end up reading two copies.
 
-    The root is the folder the SHEETMETAL standards variable holds (`NX_ENV_SHEETMETAL` as deployed; Foundation's
-    `find_standards_folder`). It only counts if it holds BA_NXOPEN_settings/sheetmetal-settings.json; there is no
-    fallback.
+    The root is the SHEETMETAL standards folder, `%STANDARDS_DIR%\\SHEETMETAL` as deployed (Foundation's
+    `find_standards_folder`), the variable read by the given `read_variable` (NX's session environment in a tool).
+    It only counts if it holds BA_NXOPEN_settings/sheetmetal-settings.json; there is no fallback.
     """
 
     STANDARDS_MODULE: Final = "SHEETMETAL"
@@ -78,10 +78,19 @@ class SheetMetalConfigLocator:
     _SETTINGS_FILE_NAME: Final = "sheetmetal-settings.json"
     _APPLICATION_FOLDER_NAME: Final = "BANxOpen.SheetMetal"
 
-    def __init__(self, root_directory: str | Path | None = None, text: SheetMetalText | None = None) -> None:
-        """A given root is trusted as given; otherwise it is located on first use."""
+    def __init__(
+        self,
+        root_directory: str | Path | None = None,
+        text: SheetMetalText | None = None,
+        read_variable: VariableReader | None = None,
+    ) -> None:
+        """A given root is trusted as given; otherwise it is located on first use through `read_variable`, which is
+        then required (ValueError)."""
+        if root_directory is None and read_variable is None:
+            raise ValueError("SheetMetalConfigLocator needs a root_directory or a read_variable to locate it.")
         self._root = Path(root_directory) if root_directory is not None else None
         self._text = text or SheetMetalText.DEFAULT
+        self._read_variable = read_variable
 
     @property
     def root_directory(self) -> Path:
@@ -125,12 +134,14 @@ class SheetMetalConfigLocator:
         return cache
 
     def _locate(self) -> Path:
+        assert self._read_variable is not None  # the constructor requires it when no root is given
         settings_file = str(Path(self.SETTINGS_FOLDER_NAME) / self._SETTINGS_FILE_NAME)
         try:
             return find_standards_folder(
                 self.STANDARDS_MODULE,
                 lambda folder: (folder / settings_file).is_file(),
                 self._text.sheetmetal_folder_expected(settings_file),
+                self._read_variable,
             )
         except StandardsFolderError as ex:
             raise FileNotFoundError(str(ex)) from ex
