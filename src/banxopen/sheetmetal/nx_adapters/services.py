@@ -106,15 +106,19 @@ class SheetMetalServices:
 
     @staticmethod
     def create(
-        context: NxSessionContext, text: SheetMetalText | None = None, root_directory: str | Path | None = None
+        context: NxSessionContext,
+        text: SheetMetalText | None = None,
+        root_directory: str | Path | None = None,
+        settings_directory: str | Path | None = None,
     ) -> OperationResult[SheetMetalServices]:
-        """`root_directory` defaults to the SHEETMETAL standards folder, `%STANDARDS_DIR%\\SHEETMETAL` as deployed, the
-        variable read from the NX session's environment. A failure carries a user-facing message when the config or
-        the standards file cannot be found or is
-        invalid. Show it and stop, rather than start with partial rules: a tool that silently stopped enforcing SPEC
+        """`root_directory` (the standard files) defaults to the SHEETMETAL standards folder,
+        `%STANDARDS_DIR%\\SHEETMETAL` as deployed; `settings_directory` (the config files) to the SHEETMETAL settings
+        folder, `%UGII_SITE_DIR%\\Settings\\SHEETMETAL` as deployed. Both variables are read from the NX session's
+        environment. A failure carries a user-facing message when the config or the standards file cannot be found or
+        is invalid. Show it and stop, rather than start with partial rules: a tool that silently stopped enforcing SPEC
         restrictions would assign forbidden materials to beaded parts."""
         text = text or SheetMetalText.DEFAULT
-        locator = SheetMetalConfigLocator(root_directory, text, nx_environment_variable)
+        locator = SheetMetalConfigLocator(root_directory, text, nx_environment_variable, settings_directory)
         try:
             table = SheetMetalMaterialTable.load(locator.material_table_path, text)
             source = FileSystemBeadSpecSource(table, BeadSpecWorkbookParser(text), text)

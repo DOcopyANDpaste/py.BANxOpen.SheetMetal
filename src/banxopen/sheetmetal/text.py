@@ -303,9 +303,14 @@ class SheetMetalText:
     def config_unavailable(self, detail: str) -> str:
         return f"Sheet metal configuration could not be loaded: {detail}"
 
-    def sheetmetal_folder_expected(self, settings_file: str) -> str:
-        """Completes Foundation's "<variable> is set to <value>, which is not ..."."""
-        return f"a sheet metal folder holding {settings_file}"
+    @property
+    def sheetmetal_folder_expected(self) -> str:
+        """Completes Foundation's "<variable> is set to <value>, but <folder> is not ..."."""
+        return "an existing sheet metal standards folder"
+
+    def sheetmetal_settings_expected(self, settings_file: str) -> str:
+        """Completes Foundation's "<variable> is set to <value>, but <folder> is not ..."."""
+        return f"a sheet metal settings folder holding {settings_file}"
 
     def material_table_not_set(self, settings_path: str) -> str:
         return (

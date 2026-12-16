@@ -43,14 +43,15 @@ Every decision sits behind these calls, so a rule change needs no tool change.
 
 ## Configuration
 
-The sheet metal root is `%STANDARDS_DIR%\SHEETMETAL`: the standards root variable, set for the NX session and read through NX, and the SHEETMETAL folder under it, both named in Foundation's `standards.json`. It must hold `BA_NXOPEN_settings\sheetmetal-settings.json`; there is no fallback. Each Standard's bead workbooks live beside the standards file:
+Sheet metal reads two folders. Both variables are set for the NX session and read through NX, and they and the folder names are set in Foundation's `standards.json`. There is no fallback.
 
 ```text
-SHEETMETAL/
-  BA_NXOPEN_settings/sheetmetal-settings.json   names the standards file
-  BA_NXOPEN_settings/bead-settings.json         optional
+%UGII_SITE_DIR%\Settings\SHEETMETAL\       settings (config files)
+  sheetmetal-settings.json                 names the standards file; required
+  bead-settings.json                       optional
+%STANDARDS_DIR%\SHEETMETAL\                 sheet metal root (standard files)
   <standards file>
-  <Standard>/Features/BEAD/<bead SPEC>.xlsx
+  <Standard>\Features\BEAD\<bead SPEC>.xlsx
 ```
 
 Samples of the two settings files are in `config-samples/`. Parsed workbooks are cached in `%TEMP%\BANxOpen.SheetMetal\cache`.
