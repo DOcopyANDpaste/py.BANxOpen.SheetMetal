@@ -177,6 +177,11 @@ class SheetMetalRequirementService:
             bridge = self._ensure_bridge_expressions()
             if not bridge.ok:
                 return bridge
+        try:  # TRACE (temporary): what the requirements hold after the bridge update, just before they are written
+            audit = self._store.audit(BEAD_DOMAIN)
+            _log.debug("TRACE requirement write: bridge done; audit before refresh\n%s", "\n".join(audit))
+        except Exception as ex:  # noqa: BLE001 - a trace must never fail
+            _log.debug("TRACE requirement write: audit failed: %s", ex)
         written = self._store.refresh(BEAD_DOMAIN, plan.specs)
         if not written.ok:
             return written
@@ -219,6 +224,7 @@ class SheetMetalRequirementService:
         name = "Update requirement expressions"
         mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Invisible, name)
         errors = session.UpdateManager.DoUpdate(mark)
+        _log.debug("TRACE requirement write: bridge update done, update errors %s", errors)  # TRACE (temporary)
         if errors:
             _log.warning("NX reported %s update error(s) while refreshing the requirement expressions.", errors)
         session.DeleteUndoMark(mark, name)  # the mark's name, as Siemens' EditExpression sample does; not None
