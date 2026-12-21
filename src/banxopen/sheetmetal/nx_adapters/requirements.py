@@ -22,7 +22,13 @@ from banxopen.foundation import (
     RequirementRead,
     RequirementSpec,
 )
-from banxopen.foundation.nx import BodyResolver, NxSessionContext, find_expression, nx_error_detail
+from banxopen.foundation.nx import (
+    BodyResolver,
+    NxSessionContext,
+    find_expression,
+    nx_error_detail,
+    trace_undo_marks,  # TRACE (temporary)
+)
 from banxopen.materials import MaterialsCodes, SideEffectInstruction
 from banxopen.sheetmetal import (
     BEAD_DOMAIN,
@@ -225,9 +231,11 @@ class SheetMetalRequirementService:
         mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Invisible, name)
         errors = session.UpdateManager.DoUpdate(mark)
         _log.debug("TRACE requirement write: bridge update done, update errors %s", errors)  # TRACE (temporary)
+        trace_undo_marks(session, f"after DoUpdate on mark {mark}")  # TRACE (temporary)
         if errors:
             _log.warning("NX reported %s update error(s) while refreshing the requirement expressions.", errors)
         session.DeleteUndoMark(mark, name)  # the mark's name, as Siemens' EditExpression sample does; not None
+        trace_undo_marks(session, f"after DeleteUndoMark {mark}")  # TRACE (temporary)
 
 
 class RefreshRequirementsExecutor:
