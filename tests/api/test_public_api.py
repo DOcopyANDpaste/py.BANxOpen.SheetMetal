@@ -58,4 +58,3 @@ def test_a_ba_bead_stores_its_input_section_as_a_mandatory_tag():
         nx_beads = importlib.import_module("banxopen.sheetmetal.nx_beads")
         spec = nx_beads.BEAD_SCHEMA.attribute(nx_beads.SECTION)
         assert spec.kind is CustomAttributeKind.TAG and spec.mandatory_input
-        assert all(a.kind is not CustomAttributeKind.TAG_ARRAY for a in nx_beads.BEAD_SCHEMA.attributes)

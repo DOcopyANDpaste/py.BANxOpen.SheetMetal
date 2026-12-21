@@ -153,7 +153,7 @@ def test_an_unquoted_requirement_still_reads_but_is_replaced_by_the_next_refresh
     requirements, errors = requirements_from_read(stored([unquoted], RequirementStatus.FAILED), "Bead SPEC")
     assert not errors
     assert [p.key for p in requirements[0].allowance.pairs] == ["2024-O@0.0400", "5052-O@0.0400"]
-    assert len(RequirementDiff.compute([unquoted], [wanted]).to_replace) == 1
+    assert len(RequirementDiff.compute([unquoted], [wanted]).to_update) == 1
 
 
 def test_a_requirement_no_feature_uses_is_read_but_not_in_use():
