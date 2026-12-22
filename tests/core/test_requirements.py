@@ -397,3 +397,21 @@ def test_an_uncovered_spec_and_unreadable_requirements_keep_the_workbook_check()
 
 def test_the_bead_domain_is_the_requirement_domain():
     assert requirement("B1", 0.02, "2024-O").domain == BEAD_DOMAIN
+
+
+def test_a_bead_edited_to_another_spec_turns_the_old_spec_requirement_into_the_new_one():
+    """Edit with Rollback, B1005010-2 -> -3 (NX 2606 syslog, 2026-12-22): -3 must be written, and -2's requirement is
+    reused for it rather than deleted. The inventory now lists the edited bead even while rolled back."""
+    row1, row3 = spec_row("B1005010-1", 0.02, "2024-O"), spec_row("B1005010-3", 0.02, "2024-O", "5052-O")
+    beads = [stamped("101", "BEAD(1)", "B1005010-1", row1), stamped("102", "BEAD(2)", "B1005010-3", row3)]
+    previous = [requirement("B1005010-1", 0.02, "2024-O"), requirement("B1005010-2", 0.02, "2024-O")]
+
+    wanted = create_bead_requirements(beads, previous, {(STANDARD, "B1005010-3"): row3}, 0.02).requirements
+    assert [r.spec_id for r in wanted] == ["B1005010-1", "B1005010-3"]
+
+    held = [s for r in previous for s in requirement_to_specs(r)]
+    diff = RequirementDiff.compute(held, [s for r in wanted for s in requirement_to_specs(r)])
+    ((old, new),) = diff.to_reuse
+    assert old.key.endswith("B1005010-2") and new.key.endswith("B1005010-3")
+    assert new.associated_object_keys == ("102",)
+    assert diff.to_create == () and diff.to_delete == ()

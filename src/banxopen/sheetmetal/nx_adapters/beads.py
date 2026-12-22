@@ -223,7 +223,12 @@ def read_bead_geometry(
 
 class NxBeadInventory:
     """The beads on one body, for the bead constraint and the bead tool. Stamps are read through the traceback, so a
-    pattern member resolves to its original exactly as the bead tool resolves it. Every feature is scanned per call."""
+    pattern member resolves to its original exactly as the bead tool resolves it. Every feature is scanned per call.
+
+    A BA Bead NX has rolled back (Edit with Rollback on it or on a bead before it) counts as on the body. Its native
+    bead gives no body while rolled back, and the bead tool writes the requirements before NX rolls forward: left out,
+    the edited bead's new SPEC got no requirement and its old one was deleted. The tools that read this work on a part
+    with one sheet metal body, so a rolled-back bead is on that body."""
 
     def __init__(self, context: NxSessionContext, traceback: BeadTraceback) -> None:
         self._context = context
@@ -242,9 +247,13 @@ class NxBeadInventory:
         unstamped: list[UnstampedFeature] = []
         thickness: float | None = None
         thickness_read = False
+        rolled_back_after = self._current_timestamp()
         for feature in features:
+            if not is_bead_feature(feature):
+                continue
             body = self._body_of(feature, body_id)
-            if body is None:
+            rolled_back = body is None and _is_rolled_back(feature, rolled_back_after)
+            if body is None and not rolled_back:
                 continue
             trace = self._traceback.trace(feature)
             bead = trace.existing_feature or feature
@@ -253,11 +262,23 @@ class NxBeadInventory:
             if result.found and result.standard_id is not None and result.spec_id is not None:
                 stamps.append(FeatureSpecStamp(result.standard_id, result.spec_id, key, feature_label(feature)))
             elif result.has_unstamped_feature:
+                if body is None:  # rolled back: no body to measure the sheet on, so it cannot be identified
+                    unstamped.append(UnstampedFeature(feature_label(feature), None, key))
+                    continue
                 if not thickness_read:
                     thickness, thickness_read = self._thickness_of(body), True
                 geometry = read_bead_geometry(self._context, bead, thickness) if thickness is not None else None
                 unstamped.append(UnstampedFeature(feature_label(feature), geometry, key))
         return BodyFeatureInventory(tuple(stamps), tuple(unstamped))
+
+    def _current_timestamp(self) -> int | None:
+        """The timestamp of the part's current feature; a feature after it is rolled back. None when NX gives none."""
+        try:
+            current = self._context.work_part.CurrentFeature
+            return None if current is None else int(current.Timestamp)
+        except NXOpen.NXException as ex:
+            _log.warning("Could not read the current feature: %s", nx_error_detail(ex))
+            return None
 
     def _thickness_of(self, body: NXOpen.Body) -> float | None:
         """In inches: NX reports it in the part's units."""
@@ -283,3 +304,15 @@ class NxBeadInventory:
         except NXOpen.NXException as ex:
             _log.warning("Could not read the body of bead '%s': %s", feature_label(feature), nx_error_detail(ex))
             return None
+
+
+def _is_rolled_back(feature: NXOpen.Features.Feature, current_timestamp: int | None) -> bool:
+    """After the current feature: rolled back by NX, not suppressed by the user. A bead the user suppressed before the
+    current feature stays out of the inventory."""
+    if current_timestamp is None:
+        return False
+    try:
+        return int(feature.Timestamp) > current_timestamp
+    except NXOpen.NXException as ex:
+        _log.warning("Could not read the timestamp of '%s': %s", feature_label(feature), nx_error_detail(ex))
+        return False
