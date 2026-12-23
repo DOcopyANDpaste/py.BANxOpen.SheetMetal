@@ -18,11 +18,16 @@ from banxopen.foundation import (
     FoundationCodes,
     OperationResult,
     PartRequirementStore,
-    RequirementDiff,
     RequirementRead,
     RequirementSpec,
+    holds_exactly,
 )
-from banxopen.foundation.nx import BodyResolver, NxSessionContext, find_expression, nx_error_detail
+from banxopen.foundation.nx import (
+    BodyResolver,
+    NxSessionContext,
+    find_expression,
+    nx_error_detail,
+)
 from banxopen.materials import MaterialsCodes, SideEffectInstruction
 from banxopen.sheetmetal import (
     BEAD_DOMAIN,
@@ -106,10 +111,6 @@ class SheetMetalRequirementService:
     def read(self) -> tuple[Sequence[object], Sequence[str]]:
         return self._reader.read_all()
 
-    def audit_beads(self) -> Sequence[str]:
-        """Diagnostic: every bead requirement check and the objects it holds, alive or dead."""
-        return self._store.audit(BEAD_DOMAIN)
-
     def refresh_beads(self, body_id: BodyId, rebuilt: RebuiltSpecs) -> OperationResult[tuple[str, ...]]:
         """Rewrites the bead requirements for the body's beads. The caller holds the undo mark."""
         planned = self._plan(body_id, rebuilt)
@@ -125,16 +126,16 @@ class SheetMetalRequirementService:
         return OperationResult.success(planned.value.notes)
 
     def sync_beads(self, body_id: BodyId) -> OperationResult[BeadRequirementSync]:
-        """Writes only when the part differs: beads added or deleted since, a legacy requirement, or a bridge
-        expression missing or repointed."""
+        """Writes only when the part differs: beads added or deleted since, a legacy requirement, a requirement not
+        under the name its SPEC gives (an earlier write stopped part-way), or a bridge expression missing or
+        repointed."""
         planned = self._plan(body_id, NOTHING_REBUILT)
         if not planned.ok or planned.value is None:
             return OperationResult.fail(
                 planned.error_code or SheetMetalCodes.REQUIREMENT_REFRESH_FAILED, planned.message or ""
             )
         plan = planned.value
-        held = [r.spec for r in plan.held.requirements]
-        if RequirementDiff.compute(held, plan.specs).is_empty and (not plan.specs or self._bridge_is_current()):
+        if holds_exactly(plan.held.requirements, plan.specs) and (not plan.specs or self._bridge_is_current()):
             return OperationResult.success(BeadRequirementSync(False, plan.notes))
         written = self._write(plan)
         if not written.ok:
