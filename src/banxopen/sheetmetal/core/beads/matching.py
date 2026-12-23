@@ -1,9 +1,9 @@
 """Identifying an unstamped bead from its geometry, which SPEC each bead on a body is built to, and splitting curves
-into chains."""
+into connected networks."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from banxopen.sheetmetal.core.beads.settings import BeadSettings, BeadSpecColumns
 from banxopen.sheetmetal.core.ports import BeadSpecLookup
@@ -84,9 +84,15 @@ def resolve_beads_on_body(
     return tuple(beads)
 
 
-def group_curve_chains(curves: Sequence[CurveEnds], tolerance: float) -> tuple[tuple[int, ...], ...]:
-    """Connected chains: two curves are in one when an end of one coincides with an end of the other, within
-    `tolerance`, directly or through other curves. One chain is one bead; a branching chain is still one chain.
+def group_curve_chains(
+    curves: Sequence[CurveEnds], tolerance: float, also_touch: Callable[[int, int], bool] | None = None
+) -> tuple[tuple[int, ...], ...]:
+    """Connected networks: two curves are in one when an end of one coincides with an end of the other, within
+    `tolerance`, directly or through other curves. One network is one bead, as NX's own bead takes it: a branch, a
+    T, a cross or a grid is still one.
+
+    `also_touch(i, j)` (positions in `curves`) says whether two curves meet anywhere else, e.g. partway along, as only
+    NX can tell for splines. It is asked only when their ends do not already coincide.
 
     Chains are ordered by their first curve in `curves`, and ids keep the input order: the order the user picked in.
     """
@@ -100,7 +106,9 @@ def group_curve_chains(curves: Sequence[CurveEnds], tolerance: float) -> tuple[t
 
     for i in range(len(curves)):  # quadratic, but a selection is tens of curves at most
         for j in range(i + 1, len(curves)):
-            if _touch(curves[i], curves[j], tolerance):
+            if find(i) == find(j):
+                continue
+            if _touch(curves[i], curves[j], tolerance) or (also_touch is not None and also_touch(i, j)):
                 parent[find(j)] = find(i)
 
     chains: dict[int, list[int]] = {}

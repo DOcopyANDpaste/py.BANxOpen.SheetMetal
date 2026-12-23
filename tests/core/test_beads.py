@@ -291,3 +291,61 @@ def test_keeps_the_order_the_curves_were_picked_in():
 
 def test_no_curves_is_no_chains():
     assert group_curve_chains([], TOLERANCE) == ()
+
+
+# ---- networks: curves meeting partway along ----
+
+
+def _segments_cross(a: CurveEnds, b: CurveEnds) -> bool:
+    """Plane segments meeting anywhere, end or middle: what NX's minimum distance tells the dialog."""
+
+    def orient(p: tuple[float, ...], q: tuple[float, ...], r: tuple[float, ...]) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    d1, d2 = orient(b.start, b.end, a.start), orient(b.start, b.end, a.end)
+    d3, d4 = orient(a.start, a.end, b.start), orient(a.start, a.end, b.end)
+    overlap = all(
+        min(a.start[k], a.end[k]) <= max(b.start[k], b.end[k])
+        and min(b.start[k], b.end[k]) <= max(a.start[k], a.end[k])
+        for k in (0, 1)
+    )
+    return overlap and d1 * d2 <= 0 and d3 * d4 <= 0
+
+
+def networks(curves: list[CurveEnds]) -> tuple[tuple[int, ...], ...]:
+    return group_curve_chains(curves, TOLERANCE, lambda i, j: _segments_cross(curves[i], curves[j]))
+
+
+def test_a_cross_is_one_network():
+    assert networks([line(1, 0, 5, 10, 5), line(2, 5, 0, 5, 10)]) == ((1, 2),)
+
+
+def test_a_t_is_one_network():
+    assert networks([line(1, 0, 10, 10, 10), line(2, 5, 0, 5, 10)]) == ((1, 2),)
+
+
+def test_a_grid_is_one_network():
+    rows = [line(i, 0, y, 30, y) for i, y in enumerate((5, 15, 25), start=1)]
+    columns = [line(i, x, 0, x, 30) for i, x in enumerate((5, 15, 25), start=4)]
+    assert networks(rows + columns) == ((1, 2, 3, 4, 5, 6),)
+
+
+def test_a_y_at_a_shared_end_is_one_network():
+    curves = [line(1, 0, 0, 5, 5), line(2, 10, 0, 5, 5), line(3, 5, 5, 5, 10)]
+    assert networks(curves) == ((1, 2, 3),)
+
+
+def test_separate_networks_stay_separate():
+    curves = [line(1, 0, 5, 10, 5), line(2, 5, 0, 5, 10), line(3, 20, 5, 30, 5), line(4, 25, 0, 25, 10)]
+    assert networks(curves) == ((1, 2), (3, 4))
+
+
+def test_crossing_is_asked_only_when_the_ends_do_not_touch():
+    asked: list[tuple[int, int]] = []
+
+    def also_touch(i: int, j: int) -> bool:
+        asked.append((i, j))
+        return False
+
+    group_curve_chains([line(1, 0, 0, 10, 0), line(2, 10, 0, 10, 10)], TOLERANCE, also_touch)
+    assert asked == []

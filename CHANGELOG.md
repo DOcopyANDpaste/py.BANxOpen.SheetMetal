@@ -11,9 +11,12 @@ The BA Bead: every bead is an NX custom feature that owns one native sheet metal
 - **Depends on** `banxopen-foundation>=1.1,<2` (its custom feature schema).
 
 ### Fixed
+- **Editing a bead to another SPEC created no requirement for the new SPEC.** The requirements are written while NX still has the part rolled back to the edited bead, and a rolled-back bead has no body, so the inventory left out the edited bead and every bead after it. `NxBeadInventory` now counts a BA Bead after the current feature as on the body. With Foundation's reuse, the old SPEC's requirement becomes the new one.
+- **The launch sync missed a requirement left under its old name** (a rename NX refused part-way). It now compares names too (Foundation's `holds_exactly`) and renames it.
 - **Metric parts.** NX reports lengths in the part's units, but every SPEC, material table row and requirement is in inches, so a metric part's 0.508 mm sheet was compared as 0.508 in. Lengths are now converted where they leave NX, with NX's own unit conversion: the body and preference thicknesses (`NxSheetMetalPreferences`, the bead inventory) and a bead's Height / Radius / DieRadius (`read_bead_geometry`) are in inches whatever the part's units. The bead requirement's pair check reads a new bridge expression, `BA_SM_Thickness_In` (Inch unit, formula `Sheet_Metal_Material_Thickness`), so it compares inches in a metric part too. A part written before gets it on its next requirement sync.
 
 ### Added
+- `group_curve_chains(curves, tolerance, also_touch=None)`: an optional `also_touch(i, j)` joins curves that meet partway along (a T, a cross, a grid), which only NX can measure for splines; it is asked only when the ends do not already coincide. Without it the grouping is unchanged (ends only).
 - `banxopen.sheetmetal.nx`: `CONFIG_LENGTH_UNIT` ("Inch"), `inch_unit`, `part_to_inches`, `inches_to_part`, `expression_in_inches`: lengths at the NX boundary, for a tool that writes or reads them itself. `expression_in_inches` is also in `nx_beads`, for a core library.
 - `banxopen.sheetmetal.nx_beads`: what a BA Bead is, for any tool or custom feature core library. Light on purpose (no services or configuration), so a core library can import it in the interpreter NX starts for it.
   - Identity: `BEAD_CF_CLASS` (the class for `CustomFeatureConfiguration.xml`), `BEAD_SCHEMA` and its attributes `SECTION`, `HEIGHT`, `RADIUS`, `DIE_RADIUS`, `FLIPPED`, and `INTERNAL_BEAD_NAME`.

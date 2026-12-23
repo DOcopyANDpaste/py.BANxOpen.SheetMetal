@@ -84,9 +84,10 @@ class _Planned:
 
 
 class SheetMetalRequirementService:
-    """One requirement per SPEC, naming every bead built to it. Called by the bead tool on open (nothing applied) and
-    inside its Apply undo mark (the SPEC just applied), and after a material assignment (nothing applied). Nothing
-    applied only refreshes which beads each names and drops SPECs with none left; it never re-derives pairs."""
+    """One requirement per SPEC, naming every bead built to it. Called by the bead tool when its dialog opens in create
+    mode (a sync, nothing applied) and after it closes (the SPECs applied, or a sync after an edit closed with nothing
+    applied), and after a material assignment (nothing applied). Nothing applied only refreshes which beads each names
+    and drops SPECs with none left; it never re-derives pairs."""
 
     def __init__(
         self,
@@ -112,7 +113,9 @@ class SheetMetalRequirementService:
         return self._reader.read_all()
 
     def refresh_beads(self, body_id: BodyId, rebuilt: RebuiltSpecs) -> OperationResult[tuple[str, ...]]:
-        """Rewrites the bead requirements for the body's beads. The caller holds the undo mark."""
+        """Rewrites the bead requirements for the body's beads. A caller that needs all or nothing holds an undo mark
+        (a material assignment does; the bead tool writes after its dialog has closed, when NX clears the undo list on
+        any requirement write anyway)."""
         planned = self._plan(body_id, rebuilt)
         if not planned.ok or planned.value is None:
             return OperationResult.fail(
@@ -215,7 +218,8 @@ class SheetMetalRequirementService:
         return OperationResult.success()
 
     def _update_now(self) -> None:
-        """On an invisible mark nested in the caller's: the caller's mark still takes the whole Apply back."""
+        """Updates on an invisible mark of its own, deleted afterwards: a caller's undo mark, if it holds one, still
+        takes the whole write back."""
         session = self._context.session
         name = "Update requirement expressions"
         mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Invisible, name)
