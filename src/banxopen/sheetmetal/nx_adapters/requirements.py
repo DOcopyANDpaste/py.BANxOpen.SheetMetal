@@ -18,9 +18,9 @@ from banxopen.foundation import (
     FoundationCodes,
     OperationResult,
     PartRequirementStore,
-    RequirementDiff,
     RequirementRead,
     RequirementSpec,
+    holds_exactly,
 )
 from banxopen.foundation.nx import (
     BodyResolver,
@@ -131,16 +131,16 @@ class SheetMetalRequirementService:
         return OperationResult.success(planned.value.notes)
 
     def sync_beads(self, body_id: BodyId) -> OperationResult[BeadRequirementSync]:
-        """Writes only when the part differs: beads added or deleted since, a legacy requirement, or a bridge
-        expression missing or repointed."""
+        """Writes only when the part differs: beads added or deleted since, a legacy requirement, a requirement not
+        under the name its SPEC gives (an earlier write stopped part-way), or a bridge expression missing or
+        repointed."""
         planned = self._plan(body_id, NOTHING_REBUILT)
         if not planned.ok or planned.value is None:
             return OperationResult.fail(
                 planned.error_code or SheetMetalCodes.REQUIREMENT_REFRESH_FAILED, planned.message or ""
             )
         plan = planned.value
-        held = [r.spec for r in plan.held.requirements]
-        if RequirementDiff.compute(held, plan.specs).is_empty and (not plan.specs or self._bridge_is_current()):
+        if holds_exactly(plan.held.requirements, plan.specs) and (not plan.specs or self._bridge_is_current()):
             return OperationResult.success(BeadRequirementSync(False, plan.notes))
         written = self._write(plan)
         if not written.ok:
